@@ -14,7 +14,7 @@ import {economyCatalog} from './economy.js';
 const OPERATIONS=['status','catalog','command','gardenPlan','commerce','walk','cancel','pause','resume'];
 const PARAMETERS={operation:{type:'string',enum:OPERATIONS},itemId:{type:['string','null']},actionId:{type:['string','null']},cropId:{type:['string','null'],enum:[...CROP_CATALOG.map(crop=>crop.id),null]},plotIds:{type:['array','null'],items:{type:'string'},minItems:1,maxItems:8},position:{type:['array','null'],items:{type:'number'},minItems:3,maxItems:3},enqueue:{type:['boolean','null']}};
 Object.assign(PARAMETERS,{kind:{type:['string','null'],enum:['buy','sell','tea','consume',null]},lines:{type:['array','null'],minItems:1,maxItems:20,items:{type:'object',additionalProperties:false,required:['itemId','quantity'],properties:{itemId:{type:'string'},quantity:{type:'integer',minimum:1,maximum:1_000_000_000}}}},seatId:{type:['string','null'],enum:['teahouse.cushion.front','teahouse.cushion.back',null]}});
-const TOOL={name:'coo_home',strict:true,description:'查询和控制独立的 coo 家园。先用 catalog 找物件、动作和作物。不适用的字段填 null。command/walk 安排单项活动；gardenPlan 用 plotIds 和 cropId 一次安排最多8块田的播种及首次浇水，自动跳过已种同作物或被其他作物占用的田，不会铲除现有作物。批量种田必须用 gardenPlan，不能逐条发送互相覆盖的播种指令。回执 accepted/queued 仅表示安排，只有 recent 或 plans 的 completed 才表示完成。status 的 moments 提供近两天已完成的生活片段，回答今天的活动时按 localDay 筛选，只转述记录中的事实。不会操作桌面角色或衣装。',tags:['read','act','write'],parameters:{type:'object',additionalProperties:false,required:Object.keys(PARAMETERS),properties:PARAMETERS}};
+const TOOL={name:'coo_home',strict:true,description:'查询和控制独立的 coo 家园。先用 catalog 找物件、动作和作物。不适用的字段填 null。command/walk 安排单项活动；gardenPlan 用 plotIds 和 cropId 一次安排最多8块田的播种及首次浇水，自动跳过已种同作物或被其他作物占用的田，不会铲除现有作物。批量种田必须用 gardenPlan，不能逐条发送互相覆盖的播种指令。回执 accepted/queued 仅表示安排，只有 recent 或 plans 的 completed 才表示完成。status 的 schedule 表示当前作息和待完成步骤，current 为正在执行的活动；moments 提供近两天已完成的生活片段，回答今天的活动时按 localDay 筛选，只转述记录中的事实。不会操作桌面角色或衣装。',tags:['read','act','write'],parameters:{type:'object',additionalProperties:false,required:Object.keys(PARAMETERS),properties:PARAMETERS}};
 TOOL.description+=' commerce 用 kind=buy/sell/tea/consume 和 lines[{itemId,quantity}] 安排购物、卖菜、茶房品茶或食用背包食品。目录 economy 包含合法商品与固定价格；先查金币、库存和预留量。只有用户明确要求才可消费或卖菜。买卖须走到便利店柜台，茶饮须走到茶房坐垫，完成才结算。付费种子每包种一畦，小葱种子无限免费。不要直接 command buy/sell/orderTea/consume。';
 export const DESCRIBE=Object.freeze({tools:[TOOL],events:[{type:'coo-home.garden',description:'独立家园的作物成熟与采收近况；不会包含家园聊天记录。',trigger:'debounce'},{type:'coo-home.life',description:'从家园已完成的真实活动中选取日常片段与桌面主人分享。',trigger:'debounce'}]});
 const plain=value=>!!value&&typeof value==='object'&&!Array.isArray(value);
@@ -61,7 +61,7 @@ export class CooHomeWorld{
     this.layout??=JSON.parse(await readFile(new URL('../data/home-layout.json',import.meta.url),'utf8'));
     this.storage??=new HomeStore(this.ctx.dataDir);
     let saved;try{saved=await this.storage.load(raw=>normalizeLifeState(raw,this.layout,this.clock()));}catch(error){this.storageError=true;throw error;}
-    this.life=new HomeLife({layout:this.layout,state:saved,clock:this.clock});
+    this.life=new HomeLife({layout:this.layout,state:saved,clock:this.clock,timezone:this.ctx.timezone});
     this.recovery=this.storage.recovery;this.life.advance(this.clock(),{offline:true});await this.persist();
     this.model=this.modelFactory({ctx:this.ctx,host,clock:this.clock});
     this.preferences=new HomePreferences({dataDir:this.ctx.dataDir,store:this.preferencesStorage,clock:this.clock,onChange:()=>this.send({phase:'environment',environment:this.preferences.snapshot()})});
@@ -82,7 +82,7 @@ export class CooHomeWorld{
       this.started=false;this.lifecycle++;clearInterval(this.timer);this.timer=null;this.brain?.cancel();this.chat?.active?.controller.abort();
       const settled=await Promise.allSettled([this.chat?.stop(),this.brain?.stop(),this.preferences?.stop()]);this.modelsEnded=settled.every(row=>row.status==='fulfilled'&&row.value!==false);
       try{if(this.model){const closed=await this.model.close();this.modelsEnded=closed!==false&&this.modelsEnded;}}catch{this.modelsEnded=false;}
-      try{if(this.life){const previous=this.life.export();try{this.life.advance(this.clock());await this.persist();await this.storage.flush?.();}catch(error){this.life=new HomeLife({layout:this.layout,state:previous,clock:this.clock});throw error;}}}finally{
+      try{if(this.life){const previous=this.life.export();try{this.life.advance(this.clock());await this.persist();await this.storage.flush?.();}catch(error){this.life=new HomeLife({layout:this.layout,state:previous,clock:this.clock,timezone:this.ctx.timezone});throw error;}}}finally{
         await this.bridge?.stop();this.bridge=null;this.broadcast(true);
         for(const socket of this.clients){try{socket.close('Home World stopped.');}catch{}}
         this.clients.clear();this.clientPanels.clear();this.presence.clear();
@@ -91,7 +91,7 @@ export class CooHomeWorld{
   }
   visible(){return[...this.presence.values()].some(Boolean);}
   manual(){this.manualEpoch++;this.brain?.cancel();}
-  canPlan(){return this.started&&!!this.life&&this.preferences?.snapshot().storage.editable!==false&&!this.life.state.paused&&this.life.state.autonomy&&!this.chat?.active&&this.clock()>=this.life.state.manualUntil&&this.life.state.current?.source!=='manual'&&!this.life.state.queue.some(task=>task.source==='manual');}
+  canPlan(){return this.started&&!!this.life&&this.preferences?.snapshot().storage.editable!==false&&!this.life.state.paused&&this.life.state.autonomy&&!this.life.schedule().next&&!this.life.state.current?.routine&&!this.chat?.active&&this.clock()>=this.life.state.manualUntil&&this.life.state.current?.source!=='manual'&&!this.life.state.queue.some(task=>task.source==='manual');}
   planGuard(){const epoch=this.manualEpoch,lifecycle=this.lifecycle;return()=>this.lifecycle===lifecycle&&this.manualEpoch===epoch&&this.brain?.state.settings.aiEnabled&&this.canPlan();}
   readLife(){return this.life?((this.saveBusy||this.storageError)&&this.committedLife?structuredClone(this.committedLife):this.life.snapshot()):null;}
   lifeStatus(){return this.life?{...this.readLife(),storage:{ok:!this.storageError,savedAt:this.savedAt,recovery:this.recovery??'new',message:this.storageError?'家园进度暂时无法保存，请检查可用磁盘空间。':null}}:null;}
@@ -119,7 +119,7 @@ export class CooHomeWorld{
     if(!this.nativeConfig)return;
     const values=readHomeConfig(this.ctx.cfg),signature=JSON.stringify(values);if(signature===this.configApplied)return;
     this.manual();
-    if(this.life.state.autonomy!==values.autonomy){const previous=this.life.export();try{this.life.settings({autonomy:values.autonomy});await this.persist();}catch(error){this.life=new HomeLife({layout:this.layout,state:previous,clock:this.clock});throw error;}}
+    if(this.life.state.autonomy!==values.autonomy){const previous=this.life.export();try{this.life.settings({autonomy:values.autonomy});await this.persist();}catch(error){this.life=new HomeLife({layout:this.layout,state:previous,clock:this.clock,timezone:this.ctx.timezone});throw error;}}
     const brain=Object.fromEntries(HOME_SETTING_KEYS.filter(key=>key!=='autonomy').map(key=>[key,values[key]]));
     if(Object.keys(brain).some(key=>this.brain.state.settings[key]!==brain[key]))await this.brain.settings(brain);
     this.configApplied=signature;
@@ -140,7 +140,7 @@ export class CooHomeWorld{
       try{
         this.life.advance(this.clock(),{visible:this.visible()});
         if(this.storageError||this.clock()-this.savedAt>=5000||current!==this.life.state.current?.id||phase!==this.life.snapshot().current?.phase)await this.persist();
-      }catch(error){this.life=new HomeLife({layout:this.layout,state:previous,clock:this.clock});throw error;}
+      }catch(error){this.life=new HomeLife({layout:this.layout,state:previous,clock:this.clock,timezone:this.ctx.timezone});throw error;}
       finally{this.broadcast();}return this.status();
     });
     if(this.started)this.brain?.poll();return result;
@@ -151,7 +151,7 @@ export class CooHomeWorld{
       if(!this.started||!this.life)throw safeError('HOME_DISABLED','请先启用家园。');
       const previous=this.life.export();let receipt;
       try{receipt=this.life[method](...args);await this.persist();}catch(error){
-        this.life=new HomeLife({layout:this.layout,state:previous,clock:this.clock});this.broadcast();
+        this.life=new HomeLife({layout:this.layout,state:previous,clock:this.clock,timezone:this.ctx.timezone});this.broadcast();
         if(method==='commerce'&&['HOME_COMMERCE','HOME_ECONOMY','GARDEN_STAGE','HOME_COMMAND'].includes(error.code))return{...this.status(),commerce:{ok:false,error:error.message}};
         throw error;
       }
@@ -168,7 +168,7 @@ export class CooHomeWorld{
       latest.set(localDay+'|'+row.kind,{...row,localDay});
     }
     const moments=[...latest.values()].sort((a,b)=>a.at-b.at);
-    return{now:state.now,localDay:dayAt(state.now,zone),moments,paused:state.paused,autonomy:state.autonomy,position:state.position,needs:state.needs,current:brief(state.current),queue:state.queue.map(brief),plans:state.plans,recent:state.recent,items:state.items,inventory:state.inventory,wallet:state.wallet,transactions:state.transactions,garden:{plots:state.garden.plots,crops:state.garden.crops,totalHarvests:state.garden.totalHarvests}};
+    return{now:state.now,schedule:state.schedule,localDay:dayAt(state.now,zone),moments,paused:state.paused,autonomy:state.autonomy,position:state.position,needs:state.needs,current:brief(state.current),queue:state.queue.map(brief),plans:state.plans,recent:state.recent,items:state.items,inventory:state.inventory,wallet:state.wallet,transactions:state.transactions,garden:{plots:state.garden.plots,crops:state.garden.crops,totalHarvests:state.garden.totalHarvests}};
   }
   catalogItems(){return(this.life?.catalog??[]).map(item=>{const plot=this.life.state.garden.plots.find(plot=>plot.id===item.id);return{...structuredClone(item),...(plot?{cropId:plot.cropId,cropLabel:CROP_CATALOG.find(crop=>crop.id===plot.cropId)?.label??null}:{})};});}
   toolCatalog(){return{crops:structuredClone(CROP_CATALOG),economy:economyCatalog(),items:this.catalogItems().map(item=>({id:item.id,label:item.label,room:item.room,kind:item.kind,...(item.kind==='plot'?{cropId:item.cropId,cropLabel:item.cropLabel}:{}),actions:item.actions.map(action=>({id:action.id,canonicalId:action.canonical,label:action.label,description:action.description}))}))};}
@@ -225,7 +225,7 @@ export class CooHomeWorld{
           if(key){this.life.state.receipts.push({key,fingerprint,result:value});this.life.state.receipts=this.life.state.receipts.slice(-128);}
           await this.persist();if(mode.source==='autonomous')mode.active.acted=true;
           if(mode.source==='chat'&&value.accepted){mode.active.acceptedTaskIds??=new Set();for(const id of value.taskIds??[value.taskId])mode.active.acceptedTaskIds.add(id);}
-        }catch(error){this.life=new HomeLife({layout:this.layout,state:previous,clock:this.clock});this.broadcast();throw error;}
+        }catch(error){this.life=new HomeLife({layout:this.layout,state:previous,clock:this.clock,timezone:this.ctx.timezone});this.broadcast();throw error;}
         this.broadcast();return{...value,life:this.homeView()};
       });
       return{text:JSON.stringify(result)};

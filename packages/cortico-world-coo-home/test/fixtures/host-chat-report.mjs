@@ -25,10 +25,10 @@ export async function verifyHostChatReport({provider,invoke,json,origin,feed,ori
     assert.ok((await invoke('status')).life.recent.some(r=>r.id===task.id&&r.outcome==='completed'));
   }
   const history=async(source)=>(await json(origin,'/api/events?source='+source+'&limit=1000&archive=1')).events;
-  async function expectSpeech(type,match,spoken){
-    const event=await until(async()=>(await history('coo-home')).find(e=>e.type===type),'Core stored '+type);
+  async function expectSpeech(type,match,spoken,planId=type){
+    const event=await until(async()=>(await history('coo-home')).find(e=>e.type===type&&match.test(e.text)),'Core stored '+type);
     assert.match(event.text,match);
-    await until(async()=>(await provider.audit()).some(r=>r.kind==='request'&&r.plan===type&&!r.sessionId?.startsWith('coo-home/')),'Core desktop model turn');
+    await until(async()=>(await provider.audit()).some(r=>r.kind==='request'&&r.plan===planId&&!r.sessionId?.startsWith('coo-home/')),'Core desktop model turn');
     await until(async()=>(await history('desktop-pet')).some(e=>e.meta?.kind==='say'&&e.meta.beats?.some(b=>b.text===spoken)),'Core speech event');
     await until(()=>original.values.some(m=>m.t==='say'&&JSON.stringify(m).includes(spoken)),'desktop speech bubble payload');
     return event.senderKey;
@@ -58,6 +58,17 @@ export async function verifyHostChatReport({provider,invoke,json,origin,feed,ori
   assert.ok(!JSON.stringify(events).includes(privateMarker));
   for(const row of (await provider.audit()).filter(r=>r.kind==='request'&&r.plan?.startsWith('coo-home.')))assert.ok(!JSON.stringify(row.input).includes(privateMarker));
   assert.equal((await invoke('status')).brain.usage.reports,2);
+  // Start a new local day with the panel hidden. Only the host timer advances
+  // this lunch: no panel status RPC, task commands or home model calls.
+  await advance(Date.UTC(2026,0,3,12));
+  await invoke('settings',[{autonomy:true}]);
+  const lunch='我刚在家做好午饭，在餐桌上吃完了。';
+  await plan('coo-home.lunch','在餐桌吃了午饭',lunch);
+  await writeFile(clockFile,String(now+10*60000));
+  await expectSpeech('coo-home.life',/在厨房准备了午饭.*在餐桌吃了午饭/,lunch,'coo-home.lunch');
+  assert.equal((await invoke('status')).brain.usage.calls,0);
+  await invoke('settings',[{autonomy:false}]);
+  now+=10*60000;
   await json(origin,'/api/run/pause',{});
-  return {senderKey,hiddenWithAIOff:true,combinedRipeBeds:2,completedTeaAndTelevision:true,coreEvents:true,desktopModelTurns:true,speechBubblesReceived:true};
+  return {senderKey,hiddenWithAIOff:true,autonomousLunchToDesktop:true,combinedRipeBeds:2,completedTeaAndTelevision:true,coreEvents:true,desktopModelTurns:true,speechBubblesReceived:true};
 }

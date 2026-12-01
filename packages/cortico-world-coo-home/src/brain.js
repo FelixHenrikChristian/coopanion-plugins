@@ -25,7 +25,7 @@ export function normalizeBrain(raw){
   if(!plain(raw)||raw.version!==1||!plain(raw.usage)||!/^\d{4}-\d{2}-\d{2}$/.test(raw.usage.day)||!['calls','reports'].every(key=>Number.isSafeInteger(raw.usage[key])&&raw.usage[key]>=0)||!Number.isFinite(raw.nextPlanAt)||!Number.isFinite(raw.lastReportAt)||!Array.isArray(raw.seen)||raw.seen.length>256||raw.seen.some(id=>typeof id!=='string'||id.length>120))throw Error('Invalid home AI save');
   const settings=validateSettings(raw.settings),outbox=raw.outbox;
   if(outbox!==null&&(!plain(outbox)||!/^home-report:[a-f0-9]{24}$/.test(outbox.id)||!Number.isFinite(outbox.at)||!Array.isArray(outbox.eventIds)||outbox.eventIds.length>64||outbox.eventIds.some(id=>typeof id!=='string'||id.length>120)||typeof outbox.text!=='string'||outbox.text.length>500||typeof outbox.wake!=='boolean'))throw Error('Invalid home report');
-  return{pendingCursor:Number.isSafeInteger(raw.pendingCursor)?raw.pendingCursor:null,sharingSince:Number.isFinite(raw.sharingSince)?raw.sharingSince:null,lastDailyAt:Number(raw.lastDailyAt)||0,version:1,revision:Math.max(0,Math.floor(raw.revision??0)),settings,usage:{day:raw.usage.day,calls:raw.usage.calls,reports:raw.usage.reports},nextPlanAt:raw.nextPlanAt,lastReportAt:raw.lastReportAt,seen:[...new Set(raw.seen)],outbox:outbox?{id:outbox.id,at:outbox.at,eventIds:clone(outbox.eventIds),text:outbox.text,wake:outbox.wake}:null};
+  return{pendingCursor:Number.isSafeInteger(raw.pendingCursor)?raw.pendingCursor:null,sharingSince:Number.isFinite(raw.sharingSince)?raw.sharingSince:null,lastDailyAt:Number(raw.lastDailyAt)||0,version:1,revision:Math.max(0,Math.floor(raw.revision??0)),settings,usage:{day:raw.usage.day,calls:raw.usage.calls,reports:raw.usage.reports},nextPlanAt:raw.nextPlanAt,lastReportAt:raw.lastReportAt,seen:[...new Set(raw.seen)],outbox:outbox?{type:outbox.type==='coo-home.life'?'coo-home.life':'coo-home.garden',dailyText:typeof outbox.dailyText==='string'?outbox.dailyText.slice(0,400):'',id:outbox.id,at:outbox.at,eventIds:clone(outbox.eventIds),text:outbox.text,wake:outbox.wake}:null};
 }
 
 export class HomeBrain{
@@ -99,7 +99,7 @@ export class HomeBrain{
       if(gardenSummary&&garden.every(e=>e.kind==='ripe')&&now-Math.min(...garden.map(e=>e.at))<60_000)return;
       const used=this.state.usage.day===day?this.state.usage.reports:0;
       if(used>=this.state.settings.dailyReports)return;
-      const dailyText=distinct.slice(0,2).map(m=>dayAt(m.at,this.timezone)+' '+m.text).join('，');
+      const dailyText=distinct.slice(0,2).reverse().map(m=>dayAt(m.at,this.timezone)+' '+m.text).join('，');
       const ids=gardenSummary?garden.map(e=>e.id):distinct.slice(0,2).map(m=>m.id);
       const type=gardenSummary?'coo-home.garden':'coo-home.life';
       const facts=gardenSummary||dailyText;
@@ -132,7 +132,7 @@ export class HomeBrain{
       if(!this.started||!this.state.settings.desktopReports)return;
       const facts=isGarden?'家园菜园近况：'+summary+(box.dailyText?'。家园生活片段：'+box.dailyText:''):summary;
       const published=await this.host.pushEvent({type:box.type??'coo-home.garden',source:'coo-home',origin:'external',ts:new Date(now).toISOString(),senderKey:box.id,
-        text:facts+(carry?'。此前还有：'+carry:'')+'。请用当前角色的口吻自然地和主人说一两句，只聊这些已经发生的事。',meta:{eventIds}},{trigger:'debounce'});
+        text:facts+(carry?'。此前还有：'+carry:'')+'。请用当前角色的口吻自然地和主人说一两句，只聊这些已经发生的事。合适时可以顺着这件事问主人一个轻松的问题。',meta:{eventIds}},{trigger:'debounce'});
       cursor=published?.cursor;
     }
     await this.update(()=>{

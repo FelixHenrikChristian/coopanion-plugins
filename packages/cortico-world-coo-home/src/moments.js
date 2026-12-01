@@ -6,6 +6,13 @@ const activities={tv:'在客厅看了电视',read:'读了一会儿书',draw:'画
 export function rememberMoment(journal,task,time,transaction){
   const kind=task.commerce?.quote.kind??task.actionId;
   let text=Object.hasOwn(activities,kind)?activities[kind]:null;
+  if(task.routine){
+    const period=task.routine.key.split('/')[1];
+    const meal={morning:'早餐',lunch:'午饭',dinner:'晚饭'}[period];
+    if(kind==='eat'&&meal)text='在餐桌吃了'+meal;
+    if(kind==='cook'&&meal)text='在厨房准备了'+meal;
+    if(kind==='desk')text='在书房用了一会儿电脑';
+  }
   if(task.commerce){
     if(transaction?.taskId!==task.id)return;
     const goods=transaction.lines.slice(0,3).map(line=>line.label).join('、');

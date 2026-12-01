@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {HomeLife,normalizeLifeState} from '../src/life.js';
 const layout=JSON.parse(await readFile(new URL('../data/home-layout.json',import.meta.url),'utf8'));
-function fixture(state=null){let now=1_000_000;const life=new HomeLife({layout,state,clock:()=>now});return{life,set:value=>{now=value;},add:value=>{now+=value;},now:()=>now};}
+function fixture(state=null){let now=Date.UTC(2026,0,2,7);const life=new HomeLife({layout,state,clock:()=>now,timezone:'UTC'});return{life,set:value=>{now=value;},add:value=>{now+=value;},now:()=>now};}
 
 test('catalog covers 32 home furniture, 7 shop points and 8 plots with truthful stage boundaries',()=>{
   const {life}=fixture();assert.equal(life.catalog.length,47);assert.equal(life.catalog.filter(i=>i.kind==='furniture').length,39);
@@ -69,6 +69,44 @@ test('offline completion is idempotent and very long absences have bounded work'
   restored.settings({autonomy:true});const start=performance.now();restored.advance(f.now()+365*24*60*60_000,{offline:true});
   assert.ok(performance.now()-start<1000);assert.equal(restored.offline.approximate,true);assert.ok(restored.offline.completed<=129);
   assert.ok(Object.values(restored.state.needs).every(value=>value>=0&&value<=100));
+});
+
+test('hidden and visible routines cook then eat once across reload; a manual interruption yields to the current time window',()=>{
+  let now=Date.UTC(2026,0,2,4); // Shanghai noon
+  const create=state=>new HomeLife({layout,state,clock:()=>now,timezone:'Asia/Shanghai'});
+  let life=create();const visible=create();now+=20_000;
+  assert.equal(life.advance(now,{visible:false}).current.actionId,'cook');
+  assert.equal(visible.advance(now,{visible:true}).current.id,life.state.current.id);
+  now=life.state.current.endsAt+1600;life.advance();visible.advance();
+  assert.equal(life.state.current.actionId,'eat');assert.equal(life.state.moments[0].text,'在厨房准备了午饭');
+  const saved=life.export();life=create(saved);
+  now=life.state.current.endsAt;life.advance(now,{offline:true});visible.advance();
+  assert.deepEqual(life.export(),visible.export());assert.deepEqual(life.state.moments.map(m=>m.text),['在厨房准备了午饭','在餐桌吃了午饭']);
+  now=Date.UTC(2026,0,2,6,15);life.advance();assert.equal(life.schedule().period,'午后小憩');
+  const task=life.command({itemId:'bedroom.window',actionId:'look'}).current;
+  assert.equal(task.source,'manual');life.settings({autonomy:false});
+  now=Date.UTC(2026,0,2,10);life.advance();assert.equal(life.state.current,null);
+  life.settings({autonomy:true});now+=1100;assert.equal(life.advance().current.routine.key,'2026-01-02/dinner');
+  assert.equal(life.state.economy.balance,100);
+});
+
+test('night sleep persists across midnight and DST, wakes at local seven and stays interruptible',()=>{
+  // New York skips 02:00 in this night.
+  let now=Date.UTC(2026,2,8,4,10);const create=state=>new HomeLife({layout,state,clock:()=>now,timezone:'America/New_York'});
+  let life=create();now+=20_000;life.advance();const task=life.state.current;
+  assert.equal(task.actionId,'sleep');assert.equal(task.endsAt,Date.UTC(2026,2,8,11));const saved=life.export();
+  now=Date.UTC(2026,2,8,9);life=create(saved);life.advance(now,{offline:true});
+  assert.equal(life.state.current.id,task.id);assert.equal(life.schedule().period,'夜间睡眠');assert.equal(life.state.moments.length,0);
+  now=task.endsAt+2000;life.advance();assert.equal(life.state.current.actionId,'brush');
+  assert.equal(life.state.recent.filter(e=>e.id===task.id&&e.outcome==='completed').length,1);
+  assert.equal(life.command({itemId:'living.sofa',actionId:'tv'}).current.source,'manual');
+});
+
+test('paused overnight sleep resumes according to the current civil period',()=>{
+  let now=Date.UTC(2026,0,2,23,30);const life=new HomeLife({layout,timezone:'UTC',clock:()=>now});now+=20000;life.advance();
+  life.pause();const needs={...life.state.needs};now+=11*3600000;life.advance();
+  assert.deepEqual(life.state.needs,needs);life.resume();now+=2000;life.advance();
+  assert.equal(life.state.current.itemId,'study.desk');assert.equal(life.state.recent.filter(r=>r.actionId==='sleep'&&r.outcome==='completed').length,0);
 });
 
 test('paused saves stay paused offline and wall-clock rollback preserves remaining durations',()=>{

@@ -8,7 +8,7 @@ import {CROP_MINUTES,CROP_CATALOG,applyGardenAction,normalizeGarden} from '../sr
 import {CooHomeWorld} from '../src/index.js';
 const layout=JSON.parse(await readFile(new URL('../data/home-layout.json',import.meta.url),'utf8'));
 function fixture(){
-  let time=1_000_000;const life=new HomeLife({layout,clock:()=>time});life.settings({autonomy:false});
+  let time=Date.UTC(2026,0,2,10);const life=new HomeLife({layout,clock:()=>time,timezone:'UTC'});life.settings({autonomy:false});
   // This suite isolates growth/migration. Real seed purchases are covered by economy.test.js.
   for(const crop of CROP_CATALOG.filter(crop=>!crop.freeSeed))life.state.economy.stock[crop.seedItemId]=100;
   return{life,now:()=>time,set:value=>{time=value;},add:value=>{time+=value;},plot:id=>life.snapshot().garden.plots.find(plot=>plot.id===id),

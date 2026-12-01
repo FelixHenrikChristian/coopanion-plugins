@@ -73,7 +73,10 @@ test('a chat can issue its own consecutive commands; desktop tool receipts survi
 test('AI request budget is durable per respond, and different plans may reuse a provider call id',async()=>{
   const f=fixture({run:async({beforeRespond,tools,signal})=>{
     await beforeRespond();await tools[0].handler({operation:'command',itemId:'living.sofa',actionId:'sit'},{signal,callId:'call_0'});await beforeRespond();return{text:'Plan accepted',records:[],calls:2};
-  }});await f.world.start();await f.invoke('brainSettings',{aiEnabled:true,intervalMinutes:5,dailyCalls:4,desktopReports:false});
+  }});await f.world.start();
+  // Let lunch finish; optional AI plans run during unstructured daytime.
+  f.setTime(Date.UTC(2026,0,2,12,20));await f.world.tick();
+  await f.invoke('brainSettings',{aiEnabled:true,intervalMinutes:5,dailyCalls:4,desktopReports:false});
   f.setTime(f.now()+6000);await f.world.tick();await until(()=>f.world.brain.job?.status==='done');const first=f.world.life.state.current.id;
   assert.equal(f.world.life.state.current.source,'autonomous');assert.equal(f.world.brain.state.usage.calls,2);assert.equal(f.brainStorage.read().usage.calls,2);
   f.setTime(f.world.brain.state.nextPlanAt+1);await f.world.tick();await until(()=>f.world.brain.job?.status==='done'&&f.world.brain.state.usage.calls===4);assert.notEqual(f.world.life.state.current.id,first);

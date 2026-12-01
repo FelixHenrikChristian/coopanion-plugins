@@ -1,5 +1,10 @@
 # Changes
 
+## 0.7.0 — daily routines
+
+- Coo follows local-time routines for breakfast, study, lunch, afternoon tea, dinner and bedtime. Each step uses the scene's furniture and saved activity clock, including when the panel is closed.
+- Night sleep lasts until 07:00 local time. Manual instructions take priority. The desktop companion can share completed routine activities through the existing home news setting.
+
 ## 0.6.0 — desktop home stories
 
 - Share crop news and completed home activities with the desktop companion even when Home is closed and AI planning is off.

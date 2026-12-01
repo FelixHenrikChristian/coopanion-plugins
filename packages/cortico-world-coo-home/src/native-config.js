@@ -12,7 +12,7 @@ export function readHomeConfig(value={}){
 export function homeConfigGroups(language='zh'){
   const en=language==='en',field=(type,title,description,extra={})=>({type,title,description,'x-hot':true,...extra});
   return[{id:'world:coo-home',owner:'world:coo-home',schema:{type:'object',title:en?'Home life and notifications':'家园生活与转达',description:en?'Applies after saving. Home progress remains independent of the desktop companion.':'保存后自动生效；家园生活进度独立于桌面桌宠。',properties:{
-    'worlds.coo-home.autonomy':field('boolean',en?'Autonomous life':'自主生活',en?'Local rules arrange rest, meals, reading and watering. Manual instructions take priority.':'按本地规则安排休息、用餐、阅读与浇水，不调用模型；手动指令优先。'),
+    'worlds.coo-home.autonomy':field('boolean',en?'Autonomous life':'自主生活',en?'Follows a local-time routine for meals, study, evening leisure and sleep, including when Home is closed. Manual instructions take priority.':'按当地时间洗漱、准备三餐、读书和就寝。关着家园也会继续，手动指令可随时打断。'),
     'worlds.coo-home.aiEnabled':field('boolean',en?'AI autonomous plans':'AI 自主计划',en?'Requires autonomous life. Allows background model requests while the home page is closed.':'需同时开启自主生活。允许家园关闭页面后在后台调用当前模型安排活动。'),
     'worlds.coo-home.intervalMinutes':field('integer',en?'Plan interval':'计划间隔',en?'Only plans when no manual work is pending.':'没有手动任务时才会安排计划。',{minimum:5,maximum:1440,'x-suffix':en?'minutes':'分钟'}),
     'worlds.coo-home.dailyCalls':field('integer',en?'Daily autonomous model requests':'每日家园自主请求上限',en?'Every provider request counts, including tool continuations. Manual home chat is excluded.':'每次模型请求均计入，包括工具调用后的续轮；手动家园聊天不占这一额度。',{minimum:0,maximum:100}),

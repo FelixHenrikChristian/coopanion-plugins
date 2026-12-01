@@ -7,10 +7,10 @@ import {CooHomeWorld} from '../src/index.js';
 import {HOME_DEFAULTS,HOME_SETTING_KEYS,migrateHomeConfig} from '../src/native-config.js';
 
 async function fixture(t){
-  const directory=await mkdtemp(join(tmpdir(),'coo-home-native-pages-'));let now=1_000_000,world;
+  const directory=await mkdtemp(join(tmpdir(),'coo-home-native-pages-'));let now=Date.UTC(2026,0,2,12),world;
   t.after(async()=>{await world?.stop();assert.equal(dirname(resolve(directory)),resolve(tmpdir()));assert.ok(basename(directory).startsWith('coo-home-native-pages-'));await rm(directory,{recursive:true,force:true});});
   const configPath=join(directory,'config.json'),cfg={...HOME_DEFAULTS,enabled:true};await writeFile(configPath,JSON.stringify({worlds:{'coo-home':{enabled:true}}}));
-  const requests=[],ctx={botDir:directory,dataDir:directory,cfg,persist:async patch=>{const config=JSON.parse(await readFile(configPath,'utf8'));Object.assign(cfg,patch);Object.assign(config.worlds['coo-home'],patch);await writeFile(configPath,JSON.stringify(config));}};
+  const requests=[],ctx={timezone:'UTC',botDir:directory,dataDir:directory,cfg,persist:async patch=>{const config=JSON.parse(await readFile(configPath,'utf8'));Object.assign(cfg,patch);Object.assign(config.worlds['coo-home'],patch);await writeFile(configPath,JSON.stringify(config));}};
   const create=()=>world=new CooHomeWorld(ctx,{clock:()=>now,bridgeFactory:()=>({async start(){},async stop(){},snapshot:()=>({connected:false,descriptor:null})}),modelFactory:()=>({async run(options){requests.push({system:options.system,sessionId:options.sessionId});await options.beforeRespond?.();return{text:'Neutral home response.',records:[],calls:1};},async close(){return true;}})});
   return{directory,ctx,requests,create,advance:ms=>now+=ms};
 }
@@ -22,6 +22,7 @@ test('real World declares native config and a role-free prompt; only independent
   const marker='NEUTRAL_HOME_ENVIRONMENT_ONLY';await writeFile(ui.promptDocs[0].deploymentPath,marker+'\n{{home.needs}}');assert.equal(f.requests.length,0);
   await ui.invoke('home','chatSend',[{text:'A neutral home conversation.',clientId:'native-environment-one'}]);await Promise.all([...world.chat.pending]);assert.equal(world.chat.snapshot().job.status,'done');assert.ok(f.requests[0].system.includes(marker));assert.ok(f.requests[0].system.includes('精力'));assert.ok(!f.requests[0].system.includes('{{home.needs}}'));
   assert.ok(!JSON.stringify(world.status()).includes(marker));assert.ok(!JSON.stringify(world.envPromptVars()).includes(marker));assert.ok(!JSON.stringify(world.tools()).includes(marker));
+  f.advance(20*60000);await world.tick();
   await f.ctx.persist({autonomy:true,aiEnabled:true});await world.tick();f.advance(6000);await world.tick();await Promise.all([...world.brain.pending]);assert.equal(f.requests.at(-1).sessionId,'coo-home/autonomy');assert.ok(f.requests.at(-1).system.includes(marker));
   await world.stop();const reopened=f.create();await reopened.start();assert.ok(reopened.chatSystem().includes(marker));assert.equal(reopened.brain.state.settings.aiEnabled,true);
 });
