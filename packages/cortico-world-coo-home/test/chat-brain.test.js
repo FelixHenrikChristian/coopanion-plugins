@@ -81,14 +81,60 @@ test('AI request budget is durable per respond, and different plans may reuse a 
 });
 
 test('reports use a separate wake budget, recover the outbox and do not duplicate an archived report',async()=>{
-  let now=Date.UTC(2026,0,2),visible=false,failSave=false;const base=memory(),events=[],sent=[];
+  let now=Date.UTC(2026,0,2,12),failSave=false;const base=memory(),events=[],sent=[];
   const store={...base,save:async value=>{if(failSave&&value.outbox===null)throw Error('Fixture disk failure');await base.save(value);}};
-  const host={pushEvent:async(event,options)=>{sent.push({event,options});},store:{range:async({senderKey})=>sent.filter(value=>value.event.senderKey===senderKey)}};
-  const brain=new HomeBrain({store,host,clock:()=>now,context:()=>({garden:{events}}),visible:()=>visible});await brain.start();
-  events.push({id:'garden:plot-1:0:harvest',kind:'harvest'});failSave=true;await assert.rejects(brain.report());assert.equal(sent[0].options.trigger,'piggyback');assert.ok(base.read().outbox);
-  failSave=false;await brain.report();assert.equal(sent.length,1);assert.equal(brain.state.outbox,null);visible=true;
-  await brain.settings({dailyReports:1});now+=15*60_000;events.push({id:'garden:plot-2:0:harvest',kind:'harvest'});await brain.report();assert.equal(sent[1].options.trigger,'debounce');assert.equal(brain.state.usage.reports,1);assert.equal(brain.state.usage.calls,0);
-  now+=15*60_000;events.push({id:'garden:plot-3:0:harvest',kind:'harvest'});await brain.report();assert.equal(sent[2].options.trigger,'piggyback');await brain.stop();
+  const host={pushEvent:async(event,options)=>sent.push({event,options}),store:{range:async({senderKey})=>sent.filter(value=>value.event.senderKey===senderKey)}};
+  const options={store,host,clock:()=>now,timezone:'UTC',context:()=>({garden:{events}}),visible:()=>false};
+  const brain=new HomeBrain(options);await brain.start();await brain.settings({dailyReports:1});
+  events.push({id:'garden:plot-1:1:ripe',at:now,kind:'ripe',cropId:'tomato'});
+  await brain.report();assert.equal(sent.length,0);
+  now+=60_000;failSave=true;await assert.rejects(brain.report());assert.equal(sent[0].options.trigger,'debounce');assert.ok(base.read().outbox);
+  failSave=false;await brain.stop();const restored=new HomeBrain(options);await restored.start(events);await restored.report();assert.equal(sent.length,1);
+  assert.match(sent[0].event.text,/番茄已成熟/);assert.equal(restored.state.usage.reports,1);
+  now+=15*60_000;events.push({id:'garden:plot-2:1:harvest',at:now,kind:'harvest'});await restored.report();assert.equal(sent.length,1);await restored.stop();
+});
+
+test('quiet hours merge stale ripe and harvest facts; daily chat has its own once-a-day limit',async()=>{
+  let now=Date.UTC(2026,0,2,15); // 23:00 Shanghai
+  const events=[],plots=[],moments=[],sent=[];
+  const brain=new HomeBrain({clock:()=>now,timezone:'Asia/Shanghai',store:memory(),host:{pushEvent:async e=>sent.push(e)},context:()=>({garden:{events,plots},moments})});
+  await brain.start();events.push({id:'ripe-1',kind:'ripe',plotId:'plot-1',cycle:1,cropId:'tomato',at:now});
+  now+=60000;await brain.report();assert.equal(sent.length,0);
+  plots.push({id:'plot-1',stage:'empty',cycle:1});events.push({id:'harvest-1',kind:'harvest',cropId:'tomato',at:now});
+  now+=9*3600000;await brain.report();assert.equal(sent.length,1);assert.match(sent[0].text,/番茄已采收/);assert.doesNotMatch(sent[0].text,/已成熟/);
+  now+=15*60000;moments.push({id:'task-1',kind:'teahouse',at:now,text:'在灯乃庭喝了焙茶'});
+  await brain.report();assert.equal(sent.length,1);
+  moments.push({id:'task-2',kind:'tv',at:now,text:'在客厅看了电视'});await brain.report();
+  assert.equal(sent[1].type,'coo-home.life');assert.match(sent[1].text,/焙茶/);assert.match(sent[1].text,/电视/);
+  now+=3*3600000;moments.push({id:'task-3',kind:'read',at:now,text:'读了一会儿书'});await brain.report();assert.equal(sent.length,2);
+  await brain.settings({desktopReports:false});now+=24*3600000;await brain.report();assert.equal(sent.length,2);await brain.stop();
+});
+
+test('one daily moment waits two hours while startup history and cancelled activities stay out',async()=>{
+  const f=fixture();await f.world.start();await f.invoke('settings',{autonomy:false});
+  const watch=await f.invoke('command',{itemId:'living.tv',actionId:'tv'});assert.ok(watch.life.current);
+  await f.invoke('cancel');assert.deepEqual(f.world.homeView().moments,[]);
+  const another=await f.invoke('command',{itemId:'living.tv',actionId:'tv'});f.setTime(another.life.current.endsAt+1);await f.world.tick();
+  assert.equal(f.world.homeView().moments[0].text,'在客厅看了电视');
+  f.setTime(f.now()+49*3600000);await f.world.tick();assert.deepEqual(f.world.homeView().moments,[]);await f.world.stop();
+  let now=Date.UTC(2026,0,2,9);const sent=[],moments=[{id:'task-1',kind:'read',at:now-86400000,text:'旧记录'}];
+  const brain=new HomeBrain({clock:()=>now,timezone:'UTC',store:memory(),host:{pushEvent:async e=>sent.push(e)},context:()=>({moments})});
+  await brain.start();moments.push({id:'task-2',kind:'tv',at:now,text:'在客厅看了电视'});
+  now+=2*3600000-1;await brain.report();assert.equal(sent.length,0);
+  now++;await brain.report();assert.equal(sent.length,1);assert.doesNotMatch(sent[0].text,/旧记录/);
+  await brain.stop();
+});
+
+test('a paused host receives one pending summary across two batches',async()=>{
+  let now=Date.UTC(2026,0,2,12);const events=[],queue=new Set(),stored=new Map();
+  const host={pushEvent:async e=>{const cursor=stored.size+1;stored.set(cursor,e);queue.add(cursor);return{cursor};},
+    withdrawPending:async cursor=>queue.delete(cursor),store:{range:()=>[],get:cursor=>stored.get(cursor)}};
+  const brain=new HomeBrain({clock:()=>now,timezone:'UTC',store:memory(),host,context:()=>({garden:{events,plots:[]}})});
+  await brain.start();
+  for(const cropId of ['tomato','carrot']){
+    events.push({id:'harvest-'+cropId,at:now,kind:'harvest',cropId});await brain.report();now+=16*60000;
+  }
+  assert.deepEqual([...queue],[2]);assert.match(stored.get(2).text,/胡萝卜/);assert.match(stored.get(2).text,/番茄/);await brain.stop();
 });
 
 test('future chat and brain versions block writes and preserve all original files',async t=>{

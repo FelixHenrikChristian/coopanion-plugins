@@ -12,7 +12,7 @@ import {installFixtureProvider,fixtureConstitution} from '../test/fixtures/provi
 import {verifyHostChat} from '../test/fixtures/host-chat.mjs';
 import {verifyHostBrowserChat} from '../test/fixtures/host-browser-chat.mjs';
 import {neutralWave} from '../test/fixtures/audio.mjs';
-import {verifyHostChatReport,prepareHostGardenReport} from '../test/fixtures/host-chat-report.mjs';
+import {verifyHostChatReport,installReportFixture} from '../test/fixtures/host-chat-report.mjs';
 
 const app=process.env.COOPANION_APP_ROOT;
 if(!app)throw Error('Set COOPANION_APP_ROOT to an installed Coopanion resources/app directory.');
@@ -51,7 +51,9 @@ const kitFigureCode=`export function createFixture(base,{host,scheme,kit}){
 try{
   await mkdir(deployment,{recursive:true});await mkdir(join(extensions,'node_modules'),{recursive:true});
   const provider=await installFixtureProvider({extensions,home:join(temporary,'home')});
-  await symlink(root,join(extensions,'node_modules','cortico-world-coo-home'),process.platform==='win32'?'junction':'dir');
+  const clockFile=join(temporary,'world-clock');
+  if(process.argv.includes('--report-only'))await installReportFixture(root,join(extensions,'node_modules','cortico-world-coo-home'),clockFile);
+  else await symlink(root,join(extensions,'node_modules','cortico-world-coo-home'),process.platform==='win32'?'junction':'dir');
   await writeFile(join(extensions,'package.json'),JSON.stringify({private:true,dependencies:{'cortico-world-coo-home':`file:${root}`,[provider.moduleName]:'0.0.0'}}));
   await mkdir(join(deployment,'workspace'),{recursive:true});
   await writeFile(join(deployment,'workspace','CONSTITUTION.md'),fixtureConstitution+'\n');
@@ -63,7 +65,7 @@ try{
   }
   const port=await freePort(),petOrigin=`http://127.0.0.1:${port}`;
   await writeFile(join(deployment,'config.json'),JSON.stringify({activeProvider:'fixture-model',language:'zh',web:{host:'127.0.0.1',port:0},companion:{telemetry:false,autoUpdate:false},worlds:{'coo-home':{enabled:true},'desktop-pet':{enabled:true,port,sound:true,sounds:{volume:25},speech:{enabled:false},window:{enabled:false},skin:{figure:'fixture-round',scheme:'plain'}}}}));
-  if(process.argv.includes('--report-only'))await prepareHostGardenReport(deployment);
+
   const version=JSON.parse(await readFile(join(app,'package.json'),'utf8')).version;
   const bootstrap=join(temporary,'bootstrap.mjs');
   await writeFile(bootstrap,`const originalFetch=globalThis.fetch;globalThis.fetch=(input,init)=>{const u=new URL(typeof input==='string'||input instanceof URL?input:input.url);if(!['127.0.0.1','localhost','[::1]'].includes(u.hostname))throw Error('External network blocked by integration fixture');return originalFetch(input,init);};await import(${JSON.stringify(pathToFileURL(join(app,'core','boot.ts')).href)});`);
@@ -83,7 +85,7 @@ try{
   assert.equal(initial.life.version,5);
   assert.equal(initial.life.garden.plots.length,8);
   assert.ok(initial.life.garden.plots.filter(plot=>!process.argv.includes('--report-only')||plot.id!=='plot-8').every(plot=>plot.stage==='empty'&&plot.cropId===null));
-  if(process.argv.includes('--report-only'))assert.equal(initial.life.garden.plots[7].stage,'ripe','Report fixture crop was sown and watered by the real engine');
+
   assert.equal(initial.appearance.descriptor.scheme,'plain');assert.ok(initial.appearance.descriptor.frameUrl.startsWith(petOrigin));
   report.checks.discovery='Official fixed-port desktop-pet service and real catalog';
   const feed=stream(origin.replace('http:','ws:')+'/ws/providers/world%3Acoo-home/panels/home');
@@ -115,7 +117,7 @@ try{
   report.checks.nativePrompt='Official template editor API exposes five variables; role-free template is absent from Core desktop prefix';
   await invoke('settings',[{autonomy:false}]);
   await invoke('cancel');
-  if(process.argv.includes('--report-only'))report.checks.desktopReport=await verifyHostChatReport({provider,invoke,json,origin,feed,original,until});
+  if(process.argv.includes('--report-only'))report.checks.desktopReport=await verifyHostChatReport({provider,invoke,json,origin,feed,original,until,clockFile});
   else {report.checks.chat=await verifyHostChat({provider,invoke,json,origin,stream,until,pause,original,configFile:join(deployment,'config.json')});const requests=await provider.audit();assert.ok(JSON.stringify(requests.find(row=>row.kind==='request'&&row.plan==='home-dedup').input).includes(environmentMarker));assert.ok(!JSON.stringify(requests.find(row=>row.kind==='request'&&row.plan==='desktop-bridge').input).includes(environmentMarker));}
   await json(origin,'/api/prompts/reset',{key:promptKey});assert.equal((await homePrompt()).origin,'package');
   if(!process.argv.includes('--report-only')&&process.env.COO_HOME_PLAYWRIGHT_MODULE&&process.env.COO_HOME_BROWSER){

@@ -1,5 +1,10 @@
 # Changes
 
+## 0.6.0 — desktop home stories
+
+- Share crop news and completed home activities with the desktop companion even when Home is closed and AI planning is off.
+- Batch ripening crops, respect local quiet hours and the daily wake budget, and keep two days of compact activity records for questions.
+
 ## 0.5.1 — marketplace introduction
 
 - Expand the Chinese and English marketplace descriptions with a guide to home life, gardening, shopping, tea and chat.

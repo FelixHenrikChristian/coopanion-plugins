@@ -16,8 +16,8 @@ export function homeConfigGroups(language='zh'){
     'worlds.coo-home.aiEnabled':field('boolean',en?'AI autonomous plans':'AI 自主计划',en?'Requires autonomous life. Allows background model requests while the home page is closed.':'需同时开启自主生活。允许家园关闭页面后在后台调用当前模型安排活动。'),
     'worlds.coo-home.intervalMinutes':field('integer',en?'Plan interval':'计划间隔',en?'Only plans when no manual work is pending.':'没有手动任务时才会安排计划。',{minimum:5,maximum:1440,'x-suffix':en?'minutes':'分钟'}),
     'worlds.coo-home.dailyCalls':field('integer',en?'Daily autonomous model requests':'每日家园自主请求上限',en?'Every provider request counts, including tool continuations. Manual home chat is excluded.':'每次模型请求均计入，包括工具调用后的续轮；手动家园聊天不占这一额度。',{minimum:0,maximum:100}),
-    'worlds.coo-home.desktopReports':field('boolean',en?'Relay important home events':'向桌面转达重要家园活动',en?'Summarizes at most every 15 minutes. Hidden with AI off: waits for the next desktop conversation.':'重要消息至少间隔 15 分钟汇总一次。家园页面关闭且 AI 关闭时，只等待桌面下次对话带出。'),
-    'worlds.coo-home.dailyReports':field('integer',en?'Daily proactive desktop reports':'每日主动汇报上限',en?'Limits wake-ups, not the desktop model requests they cause. After the limit, reports wait for another desktop turn.':'限制主动唤醒桌面的次数。桌面后续模型请求由宿主管理，不计入家园请求额度；额度用完后消息等待下次对话带出。',{minimum:0,maximum:24})
+    'worlds.coo-home.desktopReports':field('boolean',en?'Let the desktop companion share home news':'让桌面 coo 主动聊家园近况',en?'Shares garden news and occasional daily moments even with Home closed. Quiet from 22:00 to 08:00 local time.':'关着家园也能聊收成和日常。每天最多主动分享一次日常，22:00–08:00 安静；主动发言使用桌面模型。'),
+    'worlds.coo-home.dailyReports':field('integer',en?'Daily proactive desktop reports':'每日主动汇报上限',en?'Limits wake-ups, not the desktop model requests they cause. After the limit, you can still ask about home.':'限制主动唤醒桌面的次数。桌面后续模型请求由宿主管理，不计入家园请求额度；额度用完后仍可主动询问。',{minimum:0,maximum:24})
   }}}];
 }
 

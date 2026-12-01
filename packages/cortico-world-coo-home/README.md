@@ -6,7 +6,7 @@
 
 **coo家园**是 Coopanion 的第三方 World 扩展：在可旋转、缩放的三维微缩街区中，使用你当前选择的角色，读书、看电脑、休息、照料菜园，过街购物、卖菜或去茶房品茶，也能用自然语言安排一天的小事。家园与桌面是独立的生活实例，保留相同外观、人格与声音，分别保存家园活动和聊天。
 
-[安装包](https://www.npmjs.com/package/cortico-world-coo-home) · [发行记录](https://github.com/FelixHenrikChristian/coopanion-plugins/releases/tag/coo-home-v0.5.1) · [反馈问题](https://github.com/FelixHenrikChristian/coopanion-plugins/issues)
+[安装包](https://www.npmjs.com/package/cortico-world-coo-home) · [发行记录](https://github.com/FelixHenrikChristian/coopanion-plugins/releases/tag/coo-home-v0.6.0) · [反馈问题](https://github.com/FelixHenrikChristian/coopanion-plugins/issues)
 
 ## 看看这里的生活
 
@@ -24,9 +24,9 @@
 
 ## 安装与开始
 
-适用于 **Coopanion World API 6**，本版在 **Coopanion 0.2.21 / Windows** 的隔离部署中验证。其他平台的兼容性尚未实测。桌宠 World 需启用，并使用默认或固定本机服务端口。
+适用于 **Coopanion World API 6**，本版在 **Coopanion 0.2.27 / Windows** 的隔离部署中验证。其他平台的兼容性尚未实测。桌宠 World 需启用，并使用默认或固定本机服务端口。
 
-1. 打开 Coopanion 的 **World 扩展**，搜索 `coo家园` 或手动填写 `cortico-world-coo-home@0.5.1` 安装。
+1. 打开 Coopanion 的 **World 扩展**，搜索 `coo家园` 或手动填写 `cortico-world-coo-home@0.6.0` 安装。
 2. 按宿主提示重启并启用 **coo家园**。选择“家园”进入街区；首次点击页面后可播放角色声音。
 3. 可以直接走动、使用家具和种菜。聊天沿用宿主已配置的模型服务；本地自主生活不需要模型。
 
@@ -125,7 +125,7 @@ Responses 兼容接口已处理消息编号及严格工具参数中的可选 `nu
 
 家园声音沿用当前角色及宿主声音设置。首次点击或按键后解锁声音，隐藏页面立即停播，重开不补播历史。缺少声音时继续显示文字。角色素材与音频只在运行时读取，不包含在插件包中。
 
-可选 AI 自主计划默认关闭，可设置间隔和每日请求额度；需要同时开启生活面板的自主生活。重要成熟、采收事件可简短转达给桌面桌宠，带去重、冷却和独立的主动汇报限次。关闭家园页面且未开启 AI 时，消息等待桌面下次对话带出，不主动唤醒模型。用户已经提交的手动对话可继续完成。
+可选 AI 自主计划默认关闭，可设置间隔和每日请求额度；需要同时开启生活面板的自主生活。家园页面关闭且 AI 自主计划关闭时，桌面 coo 也能主动聊家园。作物成熟会等待一分钟合并，同一批已经采收的作物会改说采收。品茶、看电视、阅读和购物等完成后会留下近两天的片段，随时可以问“今天做了什么”。两类片段或一件已过两小时的活动可触发一次日常分享。默认每天最多主动 4 次，其中日常最多 1 次，两次至少相隔 15 分钟。当地时间 22:00–08:00 安静。可在配置页关闭转达或调整每日上限。用户已经提交的手动对话可继续完成。
 
 原桌宠也可通过 `coo_home` 工具查看和安排家园活动。桥接只操作独立家园，不移动原桌宠、不切换角色或衣装，也不把完整家园聊天同步到主会话。详细规则与额度解释见[操作与交互](https://github.com/FelixHenrikChristian/coopanion-plugins/blob/main/docs/coo-home-life.md)。
 

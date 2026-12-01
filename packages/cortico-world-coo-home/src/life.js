@@ -3,6 +3,7 @@ import {createNavigationQuery} from '../data/navigation-query.js';
 import {CROP_CATALOG,createGarden,normalizeGarden,gardenSnapshot,advanceGarden,validateCrop,validateGardenAction,applyGardenAction,shiftGarden,nextGardenCare} from './garden.js';
 import {createEconomy,normalizeEconomy,economySnapshot,economyItem,quoteCommerce,normalizeQuote,quoteFingerprint,existingCommerce,acceptCommerce,cancelCommerce,settleCommerce,assertResources,addHarvest,useSeed,commerceError} from './economy.js';
 
+import {rememberMoment,recentMoments} from './moments.js';
 const clone=structuredClone,clamp=value=>Math.max(0,Math.min(100,value));
 const NEEDS=['energy','hunger','hygiene','comfort'];
 const RATES={energy:.14,hunger:.25,hygiene:.10,comfort:.12}; // points per minute
@@ -113,7 +114,7 @@ export function normalizeLifeState(raw,layout,now){
   if(migrated.queue!==undefined&&!Array.isArray(migrated.queue))throw Error('Invalid saved queue.');
   const queue=(migrated.queue??[]).slice(0,MAX_QUEUE).map(task),garden=migrated.version<2?createGarden(layout):normalizeGarden(migrated.garden,layout,offset,{legacy:migrated.version===2,quantitiesKnown:migrated.version>=4});
   const economy=migrated.version<5?createEconomy(garden):normalizeEconomy(migrated.economy,[current,...queue],offset);
-  return{version:5,layoutVersion:layout.layoutVersion??1,revision:Math.max(0,Math.floor(scalar(migrated.revision,0))),counter:Math.max(0,Math.floor(scalar(migrated.counter,0))),updatedAt:Math.min(now,migrated.updatedAt),plans,economy,
+  return{version:5,layoutVersion:layout.layoutVersion??1,revision:Math.max(0,Math.floor(scalar(migrated.revision,0))),counter:Math.max(0,Math.floor(scalar(migrated.counter,0))),updatedAt:Math.min(now,migrated.updatedAt),plans,economy,moments:recentMoments(migrated.moments,now),
     position:clone(migrated.position),needs:Object.fromEntries(NEEDS.map(key=>[key,clamp(scalar(migrated.needs[key],75))])),paused:migrated.paused===true,pausedAt:stamp(migrated.pausedAt),autonomy:migrated.autonomy!==false,
     manualUntil:stamp(migrated.manualUntil),nextAutoAt:stamp(migrated.nextAutoAt),autoIndex:Math.max(0,Math.floor(scalar(migrated.autoIndex,0))),items,current,queue,garden,
     receipts:(Array.isArray(migrated.receipts)?migrated.receipts:[]).slice(-128).map(value=>{
@@ -136,7 +137,7 @@ export class HomeLife{
   constructor({layout,state=null,clock=()=>Date.now()}={}){
     this.layout=layout;this.clock=clock;this.navigation=new HomeNavigation(layout);this.catalog=buildCatalog(layout);
     this.itemMap=new Map(this.catalog.map(item=>[item.id,item]));const now=clock();
-    this.state=state?normalizeLifeState(state,layout,now):{version:5,layoutVersion:layout.layoutVersion??1,revision:0,counter:0,updatedAt:now,position:clone(layout.spawn),needs:{energy:80,hunger:75,hygiene:85,comfort:75},paused:false,pausedAt:now,autonomy:true,manualUntil:0,nextAutoAt:now+15_000,autoIndex:0,items:{},current:null,queue:[],recent:[],receipts:[],plans:[],garden:createGarden(layout)};
+    this.state=state?normalizeLifeState(state,layout,now):{version:5,layoutVersion:layout.layoutVersion??1,revision:0,counter:0,updatedAt:now,position:clone(layout.spawn),needs:{energy:80,hunger:75,hygiene:85,comfort:75},paused:false,pausedAt:now,autonomy:true,manualUntil:0,nextAutoAt:now+15_000,autoIndex:0,items:{},moments:[],current:null,queue:[],recent:[],receipts:[],plans:[],garden:createGarden(layout)};
     if(!state)this.state.economy=createEconomy(this.state.garden);
     const grounded=this.navigation.ground(this.state.position);if(!grounded)throw Error('Saved home position is no longer walkable.');this.state.position=grounded;
     this.navigation.prepare(grounded);
@@ -217,6 +218,7 @@ export class HomeLife{
       if(!['GARDEN_STAGE','HOME_COMMERCE'].includes(error.code))throw error;
       if(task.itemId)this.itemState(task.itemId).active=false;this.state.position=clone(task.route.at(-1).position);this.record(task,'cancelled',time,error.message);this.state.current=null;this.state.nextAutoAt=time+12_000;this.touch();return false;
     }
+    rememberMoment(this.state.moments,task,time,this.state.economy.transactions.at(-1));
     for(const [key,gain] of Object.entries(gains))this.state.needs[key]=clamp(this.state.needs[key]+gain);
     if(task.itemId){const item=this.itemState(task.itemId);item.uses++;item.lastAction=task.actionId;item.active=false;item.effect=task.effect;if(action.canonical==='toggle')item.on=!item.on;}
     this.state.position=clone(task.route.at(-1).position);this.record(task,'completed',time);this.state.current=null;this.state.nextAutoAt=time+12_000;this.touch();return true;
@@ -245,6 +247,7 @@ export class HomeLife{
   }
   advance(now=this.clock(),{visible=this.visible,offline=false}={}){
     if(!Number.isFinite(now))throw Error('Invalid household clock.');now=Math.max(this.state.updatedAt,now);this.visible=visible;
+    if(this.state.moments.length&&this.state.moments[0].at<now-48*3_600_000)this.state.moments=recentMoments(this.state.moments,now);
     const start=this.state.updatedAt,elapsed=now-start;if(this.state.paused){this.state.updatedAt=now;if(offline)this.offline={elapsedMs:elapsed,simulatedMs:0,approximate:false,completed:0};return this.snapshot();}
     const cutoff=Math.min(now,start+MAX_OFFLINE);let time=start,transitions=0,completed=0;
     while(time<=cutoff&&transitions<MAX_TRANSITIONS){

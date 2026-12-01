@@ -1,11 +1,18 @@
 import {createHash} from 'node:crypto';
+import {HOUR,HISTORY,gardenText} from './moments.js';
 import {HomeStore} from './storage.js';
 import {safeError,checkAbort,settleWithin} from './model.js';
 
 const clone=structuredClone,plain=value=>!!value&&typeof value==='object'&&!Array.isArray(value);
 export const BRAIN_DEFAULTS=Object.freeze({aiEnabled:false,intervalMinutes:30,dailyCalls:12,dailyReports:4,desktopReports:true});
 const COOLDOWN=15*60_000;
-const dayAt=(time,zone)=>{try{return new Intl.DateTimeFormat('en-CA',{timeZone:zone??'UTC',year:'numeric',month:'2-digit',day:'2-digit'}).format(time);}catch{return new Date(time).toISOString().slice(0,10);}};
+const formatters=new Map();
+function localClock(zone){
+  const key=zone||Intl.DateTimeFormat().resolvedOptions().timeZone;
+  if(!formatters.has(key))formatters.set(key,new Intl.DateTimeFormat('sv-SE',{timeZone:key,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',hourCycle:'h23'}));
+  return formatters.get(key);
+}
+export const dayAt=(time,zone)=>localClock(zone).format(time).slice(0,10);
 function validateSettings(patch,base=BRAIN_DEFAULTS){
   if(!plain(patch)||Object.keys(patch).some(key=>!Object.hasOwn(BRAIN_DEFAULTS,key)))throw safeError('HOME_SETTINGS','家园 AI 设置无效。');
   const value={...base,...patch};
@@ -18,16 +25,17 @@ export function normalizeBrain(raw){
   if(!plain(raw)||raw.version!==1||!plain(raw.usage)||!/^\d{4}-\d{2}-\d{2}$/.test(raw.usage.day)||!['calls','reports'].every(key=>Number.isSafeInteger(raw.usage[key])&&raw.usage[key]>=0)||!Number.isFinite(raw.nextPlanAt)||!Number.isFinite(raw.lastReportAt)||!Array.isArray(raw.seen)||raw.seen.length>256||raw.seen.some(id=>typeof id!=='string'||id.length>120))throw Error('Invalid home AI save');
   const settings=validateSettings(raw.settings),outbox=raw.outbox;
   if(outbox!==null&&(!plain(outbox)||!/^home-report:[a-f0-9]{24}$/.test(outbox.id)||!Number.isFinite(outbox.at)||!Array.isArray(outbox.eventIds)||outbox.eventIds.length>64||outbox.eventIds.some(id=>typeof id!=='string'||id.length>120)||typeof outbox.text!=='string'||outbox.text.length>500||typeof outbox.wake!=='boolean'))throw Error('Invalid home report');
-  return{version:1,revision:Math.max(0,Math.floor(raw.revision??0)),settings,usage:{day:raw.usage.day,calls:raw.usage.calls,reports:raw.usage.reports},nextPlanAt:raw.nextPlanAt,lastReportAt:raw.lastReportAt,seen:[...new Set(raw.seen)],outbox:outbox?{id:outbox.id,at:outbox.at,eventIds:clone(outbox.eventIds),text:outbox.text,wake:outbox.wake}:null};
+  return{pendingCursor:Number.isSafeInteger(raw.pendingCursor)?raw.pendingCursor:null,sharingSince:Number.isFinite(raw.sharingSince)?raw.sharingSince:null,lastDailyAt:Number(raw.lastDailyAt)||0,version:1,revision:Math.max(0,Math.floor(raw.revision??0)),settings,usage:{day:raw.usage.day,calls:raw.usage.calls,reports:raw.usage.reports},nextPlanAt:raw.nextPlanAt,lastReportAt:raw.lastReportAt,seen:[...new Set(raw.seen)],outbox:outbox?{id:outbox.id,at:outbox.at,eventIds:clone(outbox.eventIds),text:outbox.text,wake:outbox.wake}:null};
 }
 
 export class HomeBrain{
-  constructor({dataDir,store,model,host={},clock=()=>Date.now(),timezone='UTC',context=()=>({}),environment=()=>'',tools=()=>[],canPlan=()=>false,guard=()=>()=>false,onChange=()=>{},visible=()=>false}={}){
-    this.store=store??new HomeStore(dataDir,{name:'brain'});this.model=model;this.host=host;this.clock=clock;this.timezone=timezone;this.context=context;this.environment=environment;this.tools=tools;this.canPlan=canPlan;this.guard=guard;this.onChange=onChange;this.visible=visible;
+  constructor({dataDir,store,model,host={},clock=()=>Date.now(),timezone=Intl.DateTimeFormat().resolvedOptions().timeZone,context=()=>({}),reportContext=context,environment=()=>'',tools=()=>[],canPlan=()=>false,guard=()=>()=>false,onChange=()=>{},visible=()=>false}={}){
+    this.store=store??new HomeStore(dataDir,{name:'brain'});this.model=model;this.host=host;this.clock=clock;this.timezone=timezone;this.context=context;this.reportContext=reportContext;this.environment=environment;this.tools=tools;this.canPlan=canPlan;this.guard=guard;this.onChange=onChange;this.visible=visible;
     this.state=initial(clock(),timezone);this.tail=Promise.resolve();this.started=false;this.available=true;this.storageError=null;this.active=null;this.job=null;this.reporting=null;this.pending=new Set();this.ended=true;
   }
   async start(events=[]){
-    try{this.state=await this.store.load(normalizeBrain)??initial(this.clock(),this.timezone,events.map(event=>event.id));await this.store.save(this.state);this.available=true;this.storageError=null;}
+    try{this.state=await this.store.load(normalizeBrain)??initial(this.clock(),this.timezone,events.map(event=>event.id));if(this.state.sharingSince==null){this.state.sharingSince=this.clock();this.state.outbox=null;this.state.seen=events.map(event=>event.id);}
+      await this.store.save(this.state);this.available=true;this.storageError=null;}
     catch{this.available=false;this.storageError='家园 AI 设置暂时无法读取或保存；原文件已保留，AI 与主动汇报已停用。';}
     this.started=true;
   }
@@ -42,7 +50,8 @@ export class HomeBrain{
   snapshot(){return{revision:this.state.revision,settings:clone(this.state.settings),usage:clone(this.state.usage),nextPlanAt:this.state.nextPlanAt,lastReportAt:this.state.lastReportAt,job:this.job?clone(this.job):null,storage:{ok:!this.storageError,message:this.storageError}};}
   async settings(patch){
     const next=validateSettings(patch,this.state.settings);this.cancel();
-    await this.update(()=>{const was=this.state.settings.aiEnabled;this.state.settings=next;if(!was&&next.aiEnabled)this.state.nextPlanAt=this.clock()+5000;else this.state.nextPlanAt=Math.max(this.clock(),Math.min(this.state.nextPlanAt,this.clock()+next.intervalMinutes*60_000));});return this.snapshot();
+    await this.update(()=>{const was=this.state.settings.aiEnabled;if(next.desktopReports!==this.state.settings.desktopReports){this.state.sharingSince=this.clock();this.state.outbox=null;}
+      this.state.settings=next;if(!was&&next.aiEnabled)this.state.nextPlanAt=this.clock()+5000;else this.state.nextPlanAt=Math.max(this.clock(),Math.min(this.state.nextPlanAt,this.clock()+next.intervalMinutes*60_000));});return this.snapshot();
   }
   cancel(){if(this.active){this.active.controller.abort();this.active=null;this.job={status:'cancelled',at:this.clock()};this.onChange();}}
   async reserveCall(active){
@@ -71,25 +80,68 @@ export class HomeBrain{
   }
   async report(){
     if(!this.host.pushEvent||!this.started||!this.state.settings.desktopReports)return;
-    const events=(this.context().garden?.events??[]).filter(event=>!this.state.seen.includes(event.id));
-    if(!this.state.outbox&&(!events.length||this.state.lastReportAt>0&&this.clock()-this.state.lastReportAt<COOLDOWN))return;
+    const now=this.clock(),local=localClock(this.timezone).format(now),hour=Number(local.slice(-2));
+    if(hour<8||hour>=22)return;
+    if(!this.state.outbox&&this.state.lastReportAt&&now-this.state.lastReportAt<COOLDOWN)return;
+    const view=this.reportContext(),since=Math.max(this.state.sharingSince??now,now-HISTORY);
+    const plots=view.garden?.plots??[];
+    const garden=(view.garden?.events??[]).filter(e=>e.at>=this.state.sharingSince&&!this.state.seen.includes(e.id)&&
+      (e.at>=since||e.kind==='ripe'&&plots.some(p=>p.id===e.plotId&&p.cycle===e.cycle&&p.stage==='ripe')));
+    const gardenSummary=gardenText(garden,plots);
+    const moments=(view.moments??[]).filter(m=>m.at>=since&&m.at>(this.state.lastDailyAt??0));
+    const distinct=[...new Map(moments.map(m=>[m.kind,m])).values()].sort((a,b)=>b.at-a.at);
+    const day=local.slice(0,10);
+    const dailyDue=moments.length>0&&dayAt(this.state.lastDailyAt||0,this.timezone)!==day&&
+      (distinct.length>=2||now-moments[0].at>=2*HOUR);
     if(!this.state.outbox){
-      const ids=events.map(event=>event.id).sort(),ripe=events.filter(event=>event.kind==='ripe').length,harvest=events.filter(event=>event.kind==='harvest').length;
+      if(!gardenSummary&&!dailyDue)return;
+      // The first ripe timestamp anchors a single batch even if more beds ripen.
+      if(gardenSummary&&garden.every(e=>e.kind==='ripe')&&now-Math.min(...garden.map(e=>e.at))<60_000)return;
+      const used=this.state.usage.day===day?this.state.usage.reports:0;
+      if(used>=this.state.settings.dailyReports)return;
+      const dailyText=distinct.slice(0,2).map(m=>dayAt(m.at,this.timezone)+' '+m.text).join('，');
+      const ids=gardenSummary?garden.map(e=>e.id):distinct.slice(0,2).map(m=>m.id);
+      const type=gardenSummary?'coo-home.garden':'coo-home.life';
+      const facts=gardenSummary||dailyText;
       await this.update(()=>{
-        if(!this.started||!this.state.settings.desktopReports)throw safeError('HOME_CANCELLED','家园汇报已停止。');
-        const wake=(this.visible()||this.state.settings.aiEnabled)&&this.state.usage.reports<this.state.settings.dailyReports;
-        if(wake)this.state.usage.reports++;
-        this.state.outbox={id:'home-report:'+createHash('sha256').update(ids.join('|')).digest('hex').slice(0,24),eventIds:ids,at:this.clock(),wake,text:`家园菜园近况：${[ripe?`${ripe} 块菜畦的作物已成熟`:null,harvest?`完成了 ${harvest} 次采收`:null].filter(Boolean).join('，')}。这是独立家园的状态，可以简短转告使用者，无需操作桌面角色。`};
+        if(!this.started||!this.state.settings.desktopReports||this.state.usage.reports>=this.state.settings.dailyReports)return;
+        this.state.usage.reports++;
+        this.state.outbox={type,dailyText:dailyDue?dailyText:'',id:'home-report:'+createHash('sha256').update(ids.slice().sort().join('|')).digest('hex').slice(0,24),eventIds:ids,at:now,wake:true,text:(gardenSummary?'家园菜园近况：':'家园生活片段：')+facts};
       });
     }
-    if(!this.started||!this.state.settings.desktopReports)return;
-    const outbox=clone(this.state.outbox);
-    const delivered=(await this.host.store?.range?.({source:'coo-home',senderKey:outbox.id,limit:1}))?.length>0;
-    if(!delivered){
-      const wake=outbox.wake&&(this.visible()||this.state.settings.aiEnabled);
-      await this.host.pushEvent({type:'coo-home.garden',source:'coo-home',origin:'external',ts:new Date(outbox.at).toISOString(),senderKey:outbox.id,text:outbox.text,meta:{eventIds:outbox.eventIds}},{trigger:wake?'debounce':'piggyback'});
+    const box=this.state.outbox;
+    if(!box||!this.started||!this.state.settings.desktopReports)return;
+    const existing=(await this.host.store?.range?.({source:'coo-home',senderKey:box.id,limit:1}))?.[0];
+    let cursor=existing?.cursor;
+    const isGarden=box.type!=='coo-home.life';
+    // Refresh crop facts on retries: a previously ripe crop may already be sold or harvested.
+    const summary=isGarden?gardenSummary:box.text;
+    if(!existing&&summary&&box.at>=since&&this.started&&this.state.settings.desktopReports){
+      // Keep only one home wake-up in a paused or gated Core queue.
+      const previous=this.state.pendingCursor;
+      let carry='';
+      let eventIds=box.eventIds;
+      if(previous&&this.host.withdrawPending&&await this.host.withdrawPending(previous)){
+        const prior=this.host.store?.get?.(previous);
+        const oldIds=new Set(prior?.meta?.eventIds??[]);
+        const heldGarden=(view.garden?.events??[]).filter(e=>oldIds.has(e.id)&&!box.eventIds.includes(e.id));
+        const heldDaily=(view.moments??[]).filter(m=>oldIds.has(m.id)&&m.at>=since);
+        eventIds=[...new Set([...heldGarden.map(e=>e.id),...heldDaily.slice(-2).map(m=>m.id),...box.eventIds])].slice(-64);
+        carry=[gardenText(heldGarden,plots),...heldDaily.slice(-2).map(m=>dayAt(m.at,this.timezone)+' '+m.text)].filter(Boolean).join('，');
+      }
+      if(!this.started||!this.state.settings.desktopReports)return;
+      const facts=isGarden?'家园菜园近况：'+summary+(box.dailyText?'。家园生活片段：'+box.dailyText:''):summary;
+      const published=await this.host.pushEvent({type:box.type??'coo-home.garden',source:'coo-home',origin:'external',ts:new Date(now).toISOString(),senderKey:box.id,
+        text:facts+(carry?'。此前还有：'+carry:'')+'。请用当前角色的口吻自然地和主人说一两句，只聊这些已经发生的事。',meta:{eventIds}},{trigger:'debounce'});
+      cursor=published?.cursor;
     }
-    await this.update(()=>{if(this.state.outbox?.id!==outbox.id)return;this.state.seen=[...new Set([...this.state.seen,...outbox.eventIds])].slice(-256);this.state.lastReportAt=this.clock();this.state.outbox=null;});
+    await this.update(()=>{
+      if(this.state.outbox?.id!==box.id)return;
+      this.state.pendingCursor=Number.isSafeInteger(cursor)?cursor:null;
+      this.state.seen=[...new Set([...this.state.seen,...box.eventIds,...(!existing&&isGarden?garden.map(e=>e.id):[])])].slice(-256);
+      if(!isGarden||box.dailyText)this.state.lastDailyAt=now;
+      this.state.lastReportAt=now;this.state.outbox=null;
+    });
   }
   async stop(){this.started=false;this.cancel();this.ended=await settleWithin([...this.pending,...(this.reporting?[this.reporting]:[])]);await this.tail;await this.store.flush?.();return this.ended;}
 }
