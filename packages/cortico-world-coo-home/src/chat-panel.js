@@ -6,15 +6,30 @@ export function createChatPanel({root,ctx,signal,feedback,onReply=()=>{}}){
   const drawer=document.createElement('aside');drawer.className='coo-home-chat';drawer.dataset.testid='home-chat-panel';drawer.hidden=true;
   drawer.innerHTML=`<header class="coo-home-chat-head"><div><span class="coo-eyebrow">A LITTLE COMPANY</span><h2>家园对话</h2></div><button type="button" class="coo-icon-button" data-testid="home-chat-close" aria-label="关闭家园对话">${icon('close')}</button></header><p class="coo-home-chat-note">说说今天，也可以一起安排家里的小事。</p>
     <div class="coo-home-chat-log" data-testid="home-chat-log" role="log" aria-label="家园聊天记录"></div><div class="coo-home-chat-partial" data-testid="home-chat-partial" hidden></div><div class="coo-home-chat-status" data-testid="home-chat-status" role="status">正在读取家园对话…</div>
-    <form class="coo-home-chat-form"><textarea data-testid="home-chat-input" aria-label="对家园角色说话" maxlength="2000" rows="2" placeholder="今天想一起做点什么？"></textarea><div class="coo-home-chat-actions"><span>Enter 发送 · Shift + Enter 换行</span><button type="button" data-testid="home-chat-cancel" hidden>停止回复</button><button type="submit" data-testid="home-chat-send" aria-label="发送">${icon('send')}</button></div></form><footer class="coo-home-chat-footer"><span>独立的家园记忆</span><button type="button" data-testid="home-chat-clear">清空记录</button></footer>`;
+    <form class="coo-home-chat-form"><textarea data-testid="home-chat-input" aria-label="对家园角色说话" maxlength="2000" rows="2" placeholder="今天想一起做点什么？"></textarea><div class="coo-home-chat-actions"><span>Enter 发送 · Shift + Enter 换行</span><button type="button" data-testid="home-chat-cancel" hidden>停止回复</button><button type="submit" data-testid="home-chat-send" aria-label="发送">${icon('send')}</button></div></form><footer class="coo-home-chat-footer"><button type="button" data-testid="home-chat-journal" aria-expanded="false">今天做了什么</button><button type="button" data-testid="home-chat-clear">清空记录</button></footer>`;
+  const journal=document.createElement('section');journal.hidden=true;journal.className='coo-home-journal';
+  journal.setAttribute('aria-label','今日家园记录');drawer.querySelector('footer').before(journal);
   root.append(drawer);
   const byId=id=>drawer.querySelector(`[data-testid="${id}"]`);
   const log=byId('home-chat-log'),input=byId('home-chat-input'),send=byId('home-chat-send'),cancel=byId('home-chat-cancel'),clear=byId('home-chat-clear'),status=byId('home-chat-status'),partial=byId('home-chat-partial');
   let chat=null,brain=null,initialized=false,seenMessages=new Set(),messageKey='',pendingSend=false;
-  function setOpen(open){drawer.hidden=!open;root.classList.toggle('coo-chat-open',open);toggle.setAttribute('aria-expanded',String(open));if(open){input.focus();log.scrollTop=log.scrollHeight;}}
+  function setOpen(open){drawer.hidden=!open;root.classList.toggle('coo-chat-open',open);toggle.setAttribute('aria-expanded',String(open));if(open){input.focus();log.scrollTop=log.scrollHeight;}else{journal.hidden=true;journalButton.setAttribute('aria-expanded','false');}}
   toggle.addEventListener('click',()=>setOpen(drawer.hidden),{signal});
   byId('home-chat-close').addEventListener('click',()=>setOpen(false),{signal});
   drawer.addEventListener('keydown',event=>{if(event.key==='Escape'){setOpen(false);toggle.focus();event.stopPropagation();}},{signal});
+  const journalButton=byId('home-chat-journal');
+  journalButton.addEventListener('click',async()=>{
+    journal.hidden=!journal.hidden;journalButton.setAttribute('aria-expanded',String(!journal.hidden));
+    if(journal.hidden)return;
+    journal.textContent='正在读取…';
+    try{
+      const {day,entries}=await ctx.invoke('todayJournal',[]);
+      if(signal.aborted||journal.hidden)return;
+      const heading=document.createElement('strong');heading.textContent=day+' · 今日记录';journal.replaceChildren(heading);
+      for(const entry of entries){const line=document.createElement('p');line.textContent=entry.time+'　'+entry.text;journal.append(line);}
+      if(!entries.length)journal.append(document.createTextNode('今天还没有记下生活片段。'));
+    }catch{if(!signal.aborted)journal.textContent='暂时无法读取今天的记录。';}
+  },{signal});
   function paintChat(){
     const running=chat?.job?.status==='running',storageFailed=chat?.storage?.ok===false;
     send.disabled=pendingSend||running||!input.value.trim();

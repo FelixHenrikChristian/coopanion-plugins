@@ -8,9 +8,16 @@ const integer=value=>Number.isSafeInteger(value)&&value>=0&&value<=ECONOMY_LIMIT
 const clone=structuredClone;
 export function commerceError(message){return Object.assign(Error(message),{code:'HOME_COMMERCE'});}
 const food=(id,label,subcategory,buyPrice,unit,gains,durationMs=22_000)=>({id:`food-${id}`,category:'food',subcategory,label,buyPrice,unit,gains,durationMs,usable:true});
+const dish=(id,label,station,prepMs,ingredients,gains)=>({
+  id:'dish-'+id,label,unit:'份',category:'food',subcategory:'meal',usable:true,durationMs:32_000,gains,
+  recipe:{station,prepMs,ingredients}
+});
 export const ECONOMY_CATALOG=Object.freeze([
   ...CROP_CATALOG.map(crop=>({id:crop.id,category:'crop',cropId:crop.id,label:crop.label,unit:crop.yieldUnit,sellPrice:crop.sellPrice,usable:false})),
   ...CROP_CATALOG.map(crop=>({id:`seed-${crop.id}`,category:'seed',subcategory:'seed',cropId:crop.id,label:`${crop.label}种子包`,unit:'包',buyPrice:crop.seedPrice,free:crop.seedPrice===0,usable:false,plotsPerPack:1})),
+  dish('cucumber','盐渍黄瓜','kitchen.prepCart',25_000,{cucumber:1},{hunger:15,comfort:10}),
+  dish('daikon','葱香萝卜汤','kitchen.stove',40_000,{daikon:1,'spring-onion':1},{hunger:32,comfort:15}),
+  dish('eggplant','番茄炖茄子','kitchen.stove',55_000,{tomato:2,eggplant:1},{hunger:45,comfort:18}),
   food('riceball','海苔饭团','meal',12,'个',{hunger:25,comfort:4},28_000),
   food('bento','日式便当','meal',28,'份',{hunger:50,comfort:10},40_000),
   food('milk','瓶装牛奶','drink',10,'瓶',{hunger:12,energy:5,comfort:5}),
@@ -35,9 +42,10 @@ export function createEconomy(garden){
   return{version:1,balance:INITIAL_COINS,stock,requests:[],transactions:[]};
 }
 
-export function quoteCommerce({kind,lines,seatId}={}){
-  if(!['buy','sell','tea','consume'].includes(kind)||!Array.isArray(lines)||lines.length<1||lines.length>20)throw commerceError('请选择有效的交易和商品。');
-  if(['tea','consume'].includes(kind)&&(lines.length!==1||lines[0]?.quantity!==1))throw commerceError('品茶或食用每次请选择一份。');
+export function quoteCommerce({kind,lines,seatId,eatAfter}={}){
+  if(!['buy','sell','tea','consume','cook'].includes(kind)||!Array.isArray(lines)||lines.length<1||lines.length>20)throw commerceError('请选择有效的交易和商品。');
+  if(eatAfter!==undefined&&(kind!=='cook'||typeof eatAfter!=='boolean'))throw commerceError('只有做菜可以选择做好后用餐。');
+  if(['tea','consume','cook'].includes(kind)&&(lines.length!==1||lines[0]?.quantity!==1))throw commerceError('品茶、做菜或食用每次请选择一份。');
   if(kind!=='tea'&&seatId!==undefined&&seatId!==null)throw commerceError('只有品茶可以选择茶座。');
   if(kind==='tea'&&!['teahouse.cushion.front','teahouse.cushion.back',undefined,null].includes(seatId))throw commerceError('请选择茶房里的坐垫。');
   const ids=new Set(),rows=[];let total=0;
@@ -45,18 +53,18 @@ export function quoteCommerce({kind,lines,seatId}={}){
     if(!plain(row)||Object.keys(row).some(key=>!['itemId','quantity'].includes(key))||typeof row.itemId!=='string'||!integer(row.quantity)||row.quantity<1||row.quantity>(kind==='sell'?ECONOMY_LIMIT:99)||ids.has(row.itemId))throw commerceError('商品或数量无效，请重新选择。');
     const item=ITEMS.get(row.itemId);if(!item)throw commerceError('这件商品不在当前目录中。');ids.add(item.id);
     const allowed=kind==='buy'?['seed','food']:kind==='sell'?['crop']:kind==='tea'?['tea']:['food'];
-    if(!allowed.includes(item.category))throw commerceError('这件物品不支持所选操作。');
+    if(!allowed.includes(item.category)||kind==='buy'&&item.recipe||kind==='cook'&&!item.recipe)throw commerceError('这件物品不支持所选操作。');
     if(kind==='buy'&&item.free)throw commerceError('小葱种子无限免费，在空田中直接播种即可。');
-    const unitPrice=kind==='sell'?item.sellPrice:kind==='consume'?0:item.buyPrice;
+    const unitPrice=kind==='sell'?item.sellPrice:['cook','consume'].includes(kind)?0:item.buyPrice;
     total+=unitPrice*row.quantity;if(!integer(total))throw commerceError('本次交易金额过大，请减少数量。');
     rows.push({itemId:item.id,quantity:row.quantity,unitPrice});
   }
   rows.sort((a,b)=>a.itemId.localeCompare(b.itemId));
-  return{version:1,kind,lines:rows,total,...(kind==='tea'?{seatId:seatId??'teahouse.cushion.front'}:{})};
+  return{version:1,kind,lines:rows,total,...(eatAfter?{eatAfter:true}:{}),...(kind==='tea'?{seatId:seatId??'teahouse.cushion.front'}:{})};
 }
 export function normalizeQuote(raw){
   if(!plain(raw)||raw.version!==1)throw Error('Invalid saved commerce quote.');
-  let expected;try{expected=quoteCommerce({kind:raw.kind,lines:raw.lines?.map(row=>({itemId:row.itemId,quantity:row.quantity})),seatId:raw.seatId});}catch{throw Error('Invalid saved commerce quote.');}
+  let expected;try{expected=quoteCommerce({kind:raw.kind,lines:raw.lines?.map(row=>({itemId:row.itemId,quantity:row.quantity})),seatId:raw.seatId,eatAfter:raw.eatAfter});}catch{throw Error('Invalid saved commerce quote.');}
   if(JSON.stringify(raw)!==JSON.stringify(expected))throw Error('Invalid saved commerce prices.');
   return expected;
 }
@@ -73,13 +81,28 @@ export function existingCommerce(economy,requestId,fingerprint,now){
 }
 export function commerceReceipt(record,duplicate=false){return{ok:true,accepted:true,outcome:record.queued?'queued':'accepted',taskId:record.taskId,transactionId:record.transactionId,kind:record.kind,total:record.total,transactionStatus:record.status,...(duplicate?{duplicate:true}:{})};}
 
+// Cooking removes only the listed garden ingredients and produces one packed meal.
+function stockChanges(quote){
+  if(quote.kind==='cook'){
+    const meal=quote.lines[0].itemId;
+    return [...Object.entries(ITEMS.get(meal).recipe.ingredients).map(([id,n])=>[id,-n]),[meal,1]];
+  }
+  if(quote.kind==='tea')return [];
+  return quote.lines.map(row=>[row.itemId,quote.kind==='buy'?row.quantity:-row.quantity]);
+}
+export const commerceTarget=quote=>{
+  if(quote.kind==='cook')return [ITEMS.get(quote.lines[0].itemId).recipe.station,'cook'];
+  if(quote.kind==='tea')return [quote.seatId,'orderTea'];
+  if(quote.kind==='consume')return ['dining.dining','consume'];
+  return ['shop.counter',quote.kind];
+};
 export function reservations(tasks){
   let coins=0;const stock={};
   for(const task of tasks.filter(Boolean)){
     const quote=task.commerce?.quote;
     if(quote){
       if(['buy','tea'].includes(quote.kind))coins+=quote.total;
-      if(['sell','consume'].includes(quote.kind))for(const row of quote.lines)stock[row.itemId]=(stock[row.itemId]??0)+row.quantity;
+      for(const [id,delta] of stockChanges(quote))if(delta<0)stock[id]=(stock[id]??0)-delta;
     }
     if(task.seedItemId&&!task.legacySeedExempt)stock[task.seedItemId]=(stock[task.seedItemId]??0)+1;
   }
@@ -94,9 +117,11 @@ export function assertResources(economy,tasks){
     const quote=task.commerce?.quote;
     if(quote){
       if(['buy','tea'].includes(quote.kind)){if(balance<quote.total)throw commerceError(`金币不足，这笔交易需要 ${quote.total} 金币。`);balance-=quote.total;}
-      if(['sell','consume'].includes(quote.kind))for(const row of quote.lines)use(row.itemId,row.quantity);
+      for(const [id,delta] of stockChanges(quote)){
+        if(delta<0)use(id,-delta);
+        else{stock[id]=(stock[id]??0)+delta;if(!integer(stock[id]))throw commerceError('库存数量超出限制，请减少数量。');}
+      }
       if(quote.kind==='sell')balance+=quote.total;
-      if(quote.kind==='buy')for(const row of quote.lines){stock[row.itemId]=(stock[row.itemId]??0)+row.quantity;if(!integer(stock[row.itemId]))throw commerceError('库存数量超出限制，请减少数量。');}
       if(!integer(balance))throw commerceError('金币余额超出限制，请减少数量。');
     }
     if(task.seedItemId&&!task.legacySeedExempt)use(task.seedItemId,1);
@@ -109,6 +134,7 @@ export function economySnapshot(economy,tasks){
 }
 export function acceptCommerce(economy,{requestId,quote,taskId,time,queued}){
   economy.requests=economy.requests.filter(row=>row.status==='pending'||row.acceptedAt>time-2*DAY);
+  if(economy.requests.some(r=>r.requestId===requestId))throw commerceError('这份订单已经登记。');
   if(economy.requests.length>=MAX_RECEIPTS)throw commerceError('待核对的交易较多，请稍后再试。');
   const record={requestId,fingerprint:quoteFingerprint(quote),taskId,transactionId:`trade-${taskId.slice(5)}`,kind:quote.kind,total:quote.total,acceptedAt:time,queued:!!queued,status:'pending'};
   economy.requests.push(record);return commerceReceipt(record);
@@ -129,7 +155,7 @@ export function settleCommerce(economy,task,time){
   const delta=quote.kind==='sell'?quote.total:['buy','tea'].includes(quote.kind)?-quote.total:0;
   if(!integer(economy.balance+delta))throw commerceError('金币余额不足或超出限制，本次交易没有完成。');
   const next=clone(economy);
-  if(['buy','sell','consume'].includes(quote.kind))for(const line of quote.lines)changeStock(next,line.itemId,line.quantity*(quote.kind==='buy'?1:-1));
+  for(const [id,delta] of stockChanges(quote))changeStock(next,id,delta);
   next.balance+=delta;
   const nextRecord=next.requests.find(row=>row.requestId===requestId);nextRecord.status='completed';nextRecord.settledAt=time;
   next.transactions.push({id:record.transactionId,taskId:task.id,kind:quote.kind,at:time,coinDelta:delta,total:quote.total,lines:quote.lines.map(row=>({itemId:row.itemId,label:ITEMS.get(row.itemId).label,quantity:row.quantity,unit:ITEMS.get(row.itemId).unit,unitPrice:row.unitPrice})),balance:next.balance});
@@ -143,7 +169,7 @@ export function normalizeEconomy(raw,tasks,offset=0){
   const ids=new Set(),taskIds=new Set();
   const requests=raw.requests.map(row=>{
     if(!plain(row))throw Error('Invalid transaction receipt.');try{requestStamp(row.requestId);}catch{throw Error('Invalid transaction identifier.');}
-    if(ids.has(row.requestId)||taskIds.has(row.taskId)||typeof row.fingerprint!=='string'||row.fingerprint.length>3000||!/^task-\d+$/.test(row.taskId)||row.transactionId!==`trade-${row.taskId.slice(5)}`||!['buy','sell','tea','consume'].includes(row.kind)||!integer(row.total)||!Number.isFinite(row.acceptedAt)||typeof row.queued!=='boolean'||!['pending','completed','cancelled'].includes(row.status))throw Error('Invalid transaction receipt.');
+    if(ids.has(row.requestId)||taskIds.has(row.taskId)||typeof row.fingerprint!=='string'||row.fingerprint.length>3000||!/^task-\d+$/.test(row.taskId)||row.transactionId!==`trade-${row.taskId.slice(5)}`||!['buy','sell','tea','consume','cook'].includes(row.kind)||!integer(row.total)||!Number.isFinite(row.acceptedAt)||typeof row.queued!=='boolean'||!['pending','completed','cancelled'].includes(row.status))throw Error('Invalid transaction receipt.');
     ids.add(row.requestId);taskIds.add(row.taskId);
     if(row.status!=='pending'&&!Number.isFinite(row.settledAt))throw Error('Invalid settlement clock.');
     return{requestId:row.requestId,fingerprint:row.fingerprint,taskId:row.taskId,transactionId:row.transactionId,kind:row.kind,total:row.total,acceptedAt:row.acceptedAt+offset,queued:row.queued,status:row.status,...(row.status!=='pending'?{settledAt:row.settledAt+offset}:{})};
@@ -154,9 +180,10 @@ export function normalizeEconomy(raw,tasks,offset=0){
   }
   for(const record of requests.filter(row=>row.status==='pending'))if(!tasks.some(task=>task?.id===record.taskId&&task.commerce?.requestId===record.requestId))throw Error('Orphaned saved transaction.');
   const historyIds=new Set(),transactions=raw.transactions.map(row=>{
-    if(!plain(row)||!/^trade-\d+$/.test(row.id)||row.id!==`trade-${String(row.taskId).slice(5)}`||!['buy','sell','tea','consume'].includes(row.kind)||!Number.isFinite(row.at)||!Number.isSafeInteger(row.coinDelta)||Math.abs(row.coinDelta)>ECONOMY_LIMIT||!integer(row.total)||!integer(row.balance)||!Array.isArray(row.lines)||row.lines.length<1||row.lines.length>20)throw Error('Invalid transaction history.');
+    if(!plain(row)||!/^trade-\d+$/.test(row.id)||row.id!==`trade-${String(row.taskId).slice(5)}`||!['buy','sell','tea','consume','cook'].includes(row.kind)||!Number.isFinite(row.at)||!Number.isSafeInteger(row.coinDelta)||Math.abs(row.coinDelta)>ECONOMY_LIMIT||!integer(row.total)||!integer(row.balance)||!Array.isArray(row.lines)||row.lines.length<1||row.lines.length>20)throw Error('Invalid transaction history.');
     if(historyIds.has(row.id))throw Error('Duplicate transaction history.');historyIds.add(row.id);
     const lines=row.lines.map(line=>{const item=ITEMS.get(line.itemId);if(!item||!integer(line.quantity)||line.quantity<1||!integer(line.unitPrice))throw Error('Invalid transaction history item.');return{itemId:item.id,label:item.label,quantity:line.quantity,unit:item.unit,unitPrice:line.unitPrice};});
+    if(row.kind==='cook'&&(lines.length!==1||!ITEMS.get(lines[0].itemId)?.recipe||lines[0].quantity!==1||lines[0].unitPrice!==0))throw Error('Invalid cooked meal in transaction history.');
     if(lines.reduce((sum,line)=>sum+line.quantity*line.unitPrice,0)!==row.total||row.coinDelta!==(row.kind==='sell'?row.total:['buy','tea'].includes(row.kind)?-row.total:0))throw Error('Invalid historical transaction amount.');
     return{id:row.id,taskId:row.taskId,kind:row.kind,at:row.at+offset,coinDelta:row.coinDelta,total:row.total,lines,balance:row.balance};
   });

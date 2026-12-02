@@ -101,6 +101,15 @@
 .coo-home-root .coo-home-chat-actions button{border:0;background:#e3e9da;border-radius:8px;padding:6px;font-size:10px}
 .coo-home-root .coo-home-chat-actions button[type=submit]{display:grid;place-items:center;width:30px;height:28px;background:#668e76;color:#fff}
 .coo-home-root .coo-home-chat-actions svg{width:16px;height:16px}
+.coo-home-root .coo-home-books{color:var(--coo-ink);max-height:85%;margin:auto}
+.coo-home-root .coo-home-books::backdrop{background:#09172666}
+.coo-home-root .coo-home-books header button{padding:5px 10px;border:1px solid var(--coo-line);border-radius:12px}
+.coo-home-root .coo-home-books [data-book-id]{width:100%;display:grid;gap:5px;text-align:left;margin:8px 0;padding:10px 14px;color:inherit;background:transparent;border:1px solid var(--coo-line);border-radius:12px}
+.coo-home-root .coo-home-books [data-book-id]:hover,.coo-home-root .coo-home-books [data-book-id]:focus-visible{background:#dbe5d9}
+.coo-home-root .coo-home-books small{line-height:1.5}
+.coo-home-root .coo-home-journal{max-height:32%;overflow:auto;border-top:1px solid #d9dacf;padding:10px 2px;font-size:12px;line-height:1.5}
+.coo-home-root .coo-home-journal strong{display:block;margin-bottom:6px}
+.coo-home-root .coo-home-journal p{margin:4px 0}
 .coo-home-root .coo-home-chat-footer{display:flex;justify-content:space-between;align-items:center;margin-top:11px;font-size:9px;color:#a3a696;flex-shrink:0}
 .coo-home-root .coo-home-chat-footer button{background:none;border:0;padding:0;color:#95846e;font-size:9px}
 .coo-home-root .amane-scene .house-toggle{right:20px;bottom:18px;min-height:36px;padding:0 12px;background:#f4f1e9ed;border:1px solid #fffc;color:var(--coo-ink);border-radius:22px;font-size:11px;box-shadow:var(--coo-shadow)}

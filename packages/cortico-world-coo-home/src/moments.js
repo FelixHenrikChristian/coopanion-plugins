@@ -1,9 +1,10 @@
 // Store a few factual samples per hour, in the same save as the completed task.
 import {CROP_CATALOG} from './garden.js';
+import {economyItem} from './economy.js';
 export const HOUR=3_600_000, HISTORY=48*HOUR;
 const activities={tv:'在客厅看了电视',read:'读了一会儿书',draw:'画了一会儿画',tea:'在家沏了茶'};
 
-export function rememberMoment(journal,task,time,transaction){
+export function rememberMoment(journal,task,time,transaction,reading=null){
   const kind=task.commerce?.quote.kind??task.actionId;
   let text=Object.hasOwn(activities,kind)?activities[kind]:null;
   if(task.routine){
@@ -16,17 +17,19 @@ export function rememberMoment(journal,task,time,transaction){
   if(task.commerce){
     if(transaction?.taskId!==task.id)return;
     const goods=transaction.lines.slice(0,3).map(line=>line.label).join('、');
-    text=kind==='tea'?'在灯乃庭喝了'+goods:kind==='buy'?'去便利店买了'+goods:kind==='sell'?'去便利店卖了'+goods:null;
+    const food=economyItem(transaction.lines[0]?.itemId);
+    text=kind==='consume'?'在餐桌'+(food?.subcategory==='drink'?'喝了':'吃了')+goods:kind==='cook'?'用菜园的收成做了'+goods:kind==='tea'?'在灯乃庭喝了'+goods:kind==='buy'?'去便利店买了'+goods:kind==='sell'?'去便利店卖了'+goods:null;
   }
+  if(reading)text=reading.text;
   if(!text)return;
-  const category=task.commerce?.quote.kind==='tea'?'teahouse':kind;
+  const category=reading?.kind??(task.commerce?.quote.kind==='cook'?'recipe':task.commerce?.quote.kind==='tea'?'teahouse':kind);
   if(journal.some(row=>row.kind===category&&row.text===text&&Math.floor(row.at/HOUR)===Math.floor(time/HOUR)))return;
   if(journal.length>=350)journal.shift();
-  journal.push({id:task.id,kind:category,itemId:task.itemId,at:time,text});
+  journal.push({id:task.id,kind:category,itemId:task.itemId,at:time,text,source:task.source,routine:!!task.routine});
 }
 export function recentMoments(rows,time){
   return (Array.isArray(rows)?rows:[]).filter(r=>r&&Number.isFinite(r.at)&&r.at>=time-HISTORY&&r.at<=time&&
-    /^task-\d+$/.test(r.id)&&typeof r.kind==='string'&&typeof r.text==='string'&&r.text.length<=160&&typeof r.itemId==='string').slice(-350);
+    /^task-\d+$/.test(r.id)&&typeof r.kind==='string'&&typeof r.text==='string'&&r.text.length<=160&&typeof r.itemId==='string').slice(-350).map(({id,kind,itemId,at,text,source,routine})=>({id,kind,itemId,at,text,...(['manual','autonomous'].includes(source)?{source}:{}),routine:routine===true}));
 }
 export function gardenText(events,plots){
   const groups=new Map();

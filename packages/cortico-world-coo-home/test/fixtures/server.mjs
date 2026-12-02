@@ -42,7 +42,8 @@ export async function startFixtureServer({ bundlePath, stylePath, initialSave = 
   let offset = Number.isFinite(initialTime) ? initialTime - Date.now() : 0;
   const navigationCalls = { detailed: 0, prepared: 0 };
   const temporary = await mkdtemp(join(tmpdir(), 'coo-home-browser-'));
-  const clock = () => Date.now() + offset;
+  let heldWallTime=null;
+  const clock = () => (heldWallTime??Date.now()) + offset;
   async function removeTemporary() {
     assert.equal(dirname(resolve(temporary)), resolve(tmpdir()));
     assert.ok(basename(temporary).startsWith('coo-home-browser-'));
@@ -186,6 +187,10 @@ export async function startFixtureServer({ bundlePath, stylePath, initialSave = 
     hostOrigin, petOrigin, requests, mutations,
     snapshot,
     async invoke(method, args = [], panelId = 'home') { return world.webUi('en').invoke(panelId, method, args); },
+    holdClock(hold){
+      const current=clock(),wallTime=Date.now();
+      heldWallTime=hold?wallTime:null;offset=current-wallTime;
+    },
     async advanceTo(timestamp) {
       if (!Number.isFinite(timestamp) || timestamp < clock()) throw new Error('Fixture clock must move forward');
       offset += timestamp - clock();

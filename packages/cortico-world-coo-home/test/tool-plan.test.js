@@ -24,6 +24,35 @@ test('strict nullable tool slots work for catalog, status and TV; unrelated valu
   assert.equal(f.world.life.state.current.id,accepted.taskId);await f.world.stop();
 });
 
+test('a delivered harvest invitation redeems only those original crop cycles, once across user turns and restart',async()=>{
+  const f=fixture();await f.world.start();
+  try{
+    await f.invoke('settings',{autonomy:false});
+    const start=Date.UTC(2030,0,1,12);f.setTime(start);
+    const garden=f.world.life.state.garden;
+    for(const plot of ['plot-1','plot-2','plot-3']){
+      applyGardenAction(garden,plot,'sow',start,0,'spring-onion');
+      applyGardenAction(garden,plot,'water',start,1);
+    }
+    const sent=[];f.world.brain.host={pushEvent:async e=>{sent.push(e);return{cursor:1};}};
+    f.setTime(start+31*60000);await f.world.tick();await f.world.brain.reporting;
+    const offer=sent.at(-1)?.meta.harvestOffer;assert.equal(offer.plots.length,3);
+    assert.equal(f.world.homeView().harvestOffer.id,offer.id);
+    await f.invoke('command',{itemId:'plot-3',actionId:'harvest'});await done(f);
+    await f.invoke('command',{itemId:'plot-3',actionId:'sow',cropId:'spring-onion'});await done(f);
+    const args=strict({operation:'acceptHarvest',offerId:offer.id});
+    assert.equal((await tool(f,{...args,offerId:'harvest-00000000000000000000'})).ok,false);
+    const result=await tool(f,args,'user-agreed');assert.equal(result.taskIds.length,2);
+    await f.world.stop();await f.world.start();
+    const replay=await tool(f,args,'second-user-turn');assert.equal(replay.duplicate,true);assert.deepEqual(replay.taskIds,result.taskIds);
+    const changed=f.world.life.state.garden.plots[1];assert.equal(changed.stage,'ripe');
+    await done(f);assert.equal(f.world.life.state.garden.plots[2].cycle,2);assert.equal(f.world.life.state.garden.plots[2].stage,'seeded');
+    assert.equal(f.world.homeView().inventory.items.find(i=>i.id==='spring-onion').quantity,36);
+    assert.equal(f.world.homeView().wallet.balance,100);
+    const journal=await f.invoke('todayJournal');assert.match(journal.day,/2030/);assert.equal(journal.entries.filter(e=>e.text.includes('收了')).length,3);
+  }finally{await f.world.stop();}
+});
+
 test('eight-plot plan durably accepts sixteen ordered actions, survives restart and completes exactly once',async()=>{
   const f=fixture();await f.world.start();await f.invoke('settings',{autonomy:false});
   const args=strict({operation:'gardenPlan',plotIds:Array.from({length:8},(_,i)=>`plot-${i+1}`),cropId:'spring-onion'});

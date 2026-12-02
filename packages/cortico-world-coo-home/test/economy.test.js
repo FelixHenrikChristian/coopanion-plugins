@@ -22,11 +22,33 @@ function harvest(f,cropId='spring-onion',plotId='plot-1'){
 }
 const amount=(f,id)=>f.life.snapshot().inventory.items.find(item=>item.id===id)?.quantity??0;
 
+test('home cooking reserves owned vegetables, settles at the chosen surface, and serves only at the table',()=>{
+  const recipes=ECONOMY_CATALOG.filter(i=>i.recipe);assert.equal(recipes.length,3);
+  for(const dish of recipes){
+    const f=fixture();const inventory=f.life.state.economy.stock;Object.assign(inventory,dish.recipe.ingredients);
+    const order={kind:'cook',lines:[{itemId:dish.id,quantity:1}],eatAfter:true,requestId:f.id()};
+    const receipt=f.life.commerce(order);assert.equal(f.life.state.current.itemId,dish.recipe.station);
+    assert.equal(f.life.state.queue[0].itemId,'dining.dining');
+    assert.ok(f.life.snapshot().inventory.items.every(i=>i.available===0));
+    assert.deepEqual(inventory,dish.recipe.ingredients);assert.equal(f.life.state.economy.balance,100);
+    const restored=fixture(f.life.export());assert.equal(restored.life.commerce(order).transactionId,receipt.transactionId);
+    restored.finish();assert.equal(restored.life.state.economy.stock[dish.id],1);
+    assert.equal(restored.life.state.current.itemId,'dining.dining');assert.equal(restored.life.state.economy.transactions.at(-1).kind,'cook');
+    const packed=fixture(restored.life.export());packed.life.cancel();assert.equal(packed.life.state.economy.stock[dish.id],1);
+    restored.finish();assert.deepEqual(restored.life.state.economy.stock,{});assert.equal(restored.life.state.economy.transactions.at(-1).kind,'consume');
+    assert.ok(restored.life.state.moments.some(m=>m.kind==='recipe'&&m.text.includes(dish.label)));
+    f.life.cancel();assert.deepEqual(f.life.state.economy.stock,dish.recipe.ingredients);assert.ok(f.life.snapshot().inventory.items.every(i=>i.reserved===0));
+    assert.throws(()=>f.trade('buy',dish.id),/不支持/);
+  }
+  const empty=fixture();assert.throws(()=>empty.trade('cook','dish-daikon'),/不足/);assert.equal(empty.life.state.current,null);
+  const f=fixture();f.life.state.economy.stock.cucumber=1;f.trade('cook','dish-cucumber');f.finish();assert.deepEqual(f.life.state.economy.stock,{'dish-cucumber':1});
+});
+
 test('initial coins, free onions and paid seed prices have increasing per-bed net returns',()=>{
-  const f=fixture();assert.equal(f.life.state.version,5);assert.deepEqual(f.life.snapshot().wallet,{balance:100,reserved:0,available:100});assert.deepEqual(f.life.snapshot().inventory,{items:[],kindCount:0});
+  const f=fixture();assert.equal(f.life.state.version,6);assert.deepEqual(f.life.snapshot().wallet,{balance:100,reserved:0,available:100});assert.deepEqual(f.life.snapshot().inventory,{items:[],kindCount:0});
   assert.deepEqual(CROP_CATALOG.map(c=>c.seedPrice),[0,8,12,18,24,32,40,50]);
   const profits=CROP_CATALOG.map(c=>c.yieldCount*c.sellPrice-c.seedPrice);assert.deepEqual(profits,[24,40,48,66,76,100,104,130]);
-  assert.ok(profits.every((value,index)=>!index||value>profits[index-1]));assert.equal(ECONOMY_CATALOG.filter(i=>i.category==='food').length,10);
+  assert.ok(profits.every((value,index)=>!index||value>profits[index-1]));assert.equal(ECONOMY_CATALOG.filter(i=>i.category==='food'&&!i.recipe).length,10);
   assert.throws(()=>f.trade('buy','seed-spring-onion'),/无限免费/);assert.throws(()=>f.life.command({itemId:'plot-1',actionId:'sow',cropId:'carrot'}),/种子包数量不足/);
   harvest(f);assert.equal(amount(f,'spring-onion'),12);assert.equal(f.life.state.economy.balance,100);
 });
@@ -121,5 +143,5 @@ test('saved reservations reject orphaned receipts, altered quotes and impossible
   const orphan=structuredClone(saved);orphan.current=null;assert.throws(()=>normalizeLifeState(orphan,layout,f.now()),/Orphaned/);
   const missing=structuredClone(saved);missing.economy.requests=[];assert.throws(()=>normalizeLifeState(missing,layout,f.now()),/reservation/);
   const poor=structuredClone(saved);poor.economy.balance=1;assert.throws(()=>normalizeLifeState(poor,layout,f.now()),/reservations/);
-  const future=structuredClone(saved);future.version=6;assert.throws(()=>normalizeLifeState(future,layout,f.now()),error=>error.code==='HOME_SAVE_UNSUPPORTED');
+  const future=structuredClone(saved);future.version=7;assert.throws(()=>normalizeLifeState(future,layout,f.now()),error=>error.code==='HOME_SAVE_UNSUPPORTED');
 });

@@ -76,6 +76,8 @@ export function createLifePanel({root,scene,actor,ctx,signal,send,feedback,onCom
     root.dataset.lifeRevision=String(life.revision);root.dataset.lifePhase=life.current?.phase??'idle';
     const current=life.current;
     activity.textContent=life.paused?'生活已暂停':current?`${current.phase==='walking'?'正在前往':'正在'} · ${current.label}`:life.autonomy?'在家中休息，稍后继续日常活动':'自由休息中';
+    const chapter=current?.bookId&&books.find(b=>b.id===current.bookId)?.chapters?.[current.chapter];
+    activity.title=chapter?.text??'';
     pauseButton.innerHTML=`${icon(life.paused?'play':'pause')}<span>${life.paused?'继续生活':'暂停生活'}</span>`;cancelButton.disabled=!current&&!life.queue?.length;
     autonomy.checked=!!life.autonomy;
     const saveWarning=layer.querySelector('.coo-home-save');saveWarning.hidden=life.storage?.ok!==false;
@@ -89,7 +91,7 @@ export function createLifePanel({root,scene,actor,ctx,signal,send,feedback,onCom
     const visuals={};
     for(const id of ['living.tv','study.laptop','bedroom.bedside','genkan.washer']){
       const value=life.items?.[id];if(!value)continue;
-      visuals[id]={power:value.on!==false,...(id==='genkan.washer'?{running:!!value.active&&value.effect==='laundry'}:{})};
+      visuals[id]={power:value.on!==false,...(id==='genkan.washer'?{running:!life.paused&&!!value.active&&value.effect==='laundry'}:{})};
     }
     const visualKey=JSON.stringify(visuals);
     if(visualKey!==lastVisualKey){scene.setFurnitureVisuals?.(visuals);lastVisualKey=visualKey;}
@@ -108,21 +110,44 @@ export function createLifePanel({root,scene,actor,ctx,signal,send,feedback,onCom
     catch{feedback(life?.storage?.ok===false?'指令未保存，请检查可用磁盘空间后重试。':method==='command'&&args[0]?.itemId?.startsWith('plot-')?'菜畦状态或任务已变化，请查看当前进度后重试。':'指令未执行，请选可到达的物件或地面重试。');}
     finally{requestBusy=false;if(!signal.aborted)refreshMenu();}
   }
-  async function command(entry,action,cropId){
+  async function command(entry,action,cropId,bookId){
     const revision=menuRevision;
-    const state=await invoke('command',[{itemId:entry.id,actionId:action.id,enqueue:false,...(cropId?{cropId}:{})}]);
+    const state=await invoke('command',[{itemId:entry.id,actionId:action.id,enqueue:false,...(cropId?{cropId}:{}),...(bookId?{bookId}:{})}]);
     if(state){
       const queued=state.life?.queue?.some(task=>task.itemId===entry.id&&task.actionId===action.id);
       if(revision===menuRevision)closeMenu();feedback(queued?'已加入待办队列。':'已收到，准备过去。');
     }
     return state;
   }
+  const shelf=document.createElement('dialog');
+  shelf.className='coo-home-garden-dialog coo-home-books';shelf.dataset.testid='home-books';shelf.setAttribute('aria-label','家里的书架');
+  const shelfHead=document.createElement('header'),shelfTitle=document.createElement('h2'),shelfClose=document.createElement('button'),bookList=document.createElement('div');
+  shelfTitle.textContent='家里的书架';shelfClose.type='button';shelfClose.textContent='关闭';
+  shelfClose.addEventListener('click',()=>shelf.close(),{signal});shelfHead.append(shelfTitle,shelfClose);shelf.append(shelfHead,bookList);root.append(shelf);
+  let books=[];
+  function selectBook(entry){
+    closeMenu();bookList.replaceChildren();
+    for(const book of books){
+      const mark=life?.library?.marks[book.id];
+      const chapter=(mark?.count??0)%book.chapters.length,page=book.chapters[chapter];
+      const button=document.createElement('button');button.type='button';button.dataset.bookId=book.id;
+      const title=document.createElement('strong'),detail=document.createElement('span'),excerpt=document.createElement('small');
+      title.textContent=book.title;detail.textContent=(mark?.count===book.chapters.length?'重读 · ':'')+`第 ${chapter+1} 章　${page.title}`;
+      excerpt.textContent=page.text;button.append(title,detail,excerpt);
+      button.addEventListener('click',()=>{shelf.close();void command(entry,{id:'read'},undefined,book.id);},{once:true});
+      bookList.append(button);
+    }
+    if(!shelf.open)shelf.showModal();
+  }
   function selectItem(value){
     if(!value)return;menuRevision++;garden.close();scene.setActiveBuilding?.(value.id.startsWith('shop.')?'shop':value.id.startsWith('teahouse.')?'teahouse':'home');selected=value.id;menu.hidden=false;menu.dataset.itemId=value.id;
     menu.querySelector('strong').textContent=value.id.startsWith('plot-')?`菜畦 ${value.id.slice(5)}`:value.label;actions.replaceChildren();
     const entry=catalog.get(value.id);
     if(!entry){const text=document.createElement('span');text.textContent='正在读取可用动作…';actions.append(text);refreshMenu();return;}
-    for(const action of entry.actions){
+    const choices=[...entry.actions];
+    if(['kitchen.stove','kitchen.prepCart'].includes(entry.id))choices.push({id:'recipe',label:'用收成做菜'});
+    if(['living.shelf','study.books'].includes(entry.id))choices.push({id:'books',label:'选一本书'});
+    for(const action of choices){
       const button=document.createElement('button');button.type='button';button.dataset.testid='home-action';
       button.dataset.itemId=entry.id;button.dataset.actionId=action.id;button.textContent=action.label;
       button.dataset.canonical=action.canonical??action.canonicalId??action.id;button.dataset.description=action.description??'';
@@ -130,6 +155,8 @@ export function createLifePanel({root,scene,actor,ctx,signal,send,feedback,onCom
         if(entry.id.startsWith('plot-')&&['look','view','inspect','查看'].includes(button.dataset.canonical)){closeMenu();garden.showDetails(entry.id,button);return;}
         if(button.dataset.canonical==='sow'){closeMenu();garden.chooseCrop(entry,action,button);return;}
         const canonical=button.dataset.canonical;
+        if(canonical==='books'){selectBook(entry);return;}
+        if(canonical==='recipe'){closeMenu();onCommerce('cook',{button});return;}
         if(['shop','buy','sell','orderTea','consume'].includes(canonical)){
           closeMenu();onCommerce(canonical==='sell'?'sell':canonical==='orderTea'?'tea':canonical==='consume'?'consume':'buy',{button,category:entry.id==='shop.snacks'?'snack':entry.id==='shop.drinks'?'drink':'all',...(entry.id.startsWith('teahouse.cushion.')?{seatId:entry.id}:{})});return;
         }
@@ -179,8 +206,8 @@ export function createLifePanel({root,scene,actor,ctx,signal,send,feedback,onCom
     if(!position)return;void invoke('walk',[{position}]);
   },{signal});
   void ctx.invoke('catalog').then(result=>{
-    if(signal.aborted)return;catalog=new Map(result.items.map(entry=>[entry.id,entry]));garden.setCatalog(result);onCatalog(result);
+    if(signal.aborted)return;books=result.books??[];catalog=new Map(result.items.map(entry=>[entry.id,entry]));garden.setCatalog(result);onCatalog(result);
     if(selected)selectItem(scene.getItem(selected));
   }).catch(()=>{if(!signal.aborted)feedback('暂时无法读取家具动作，请重新打开家园。');});
-  return {receive,selectItem,update,presence,getState:()=>life?structuredClone(life):null,dispose(){garden.dispose();layer.remove();}};
+  return {receive,selectItem,update,presence,getState:()=>life?structuredClone(life):null,dispose(){if(shelf.open)shelf.close();shelf.remove();garden.dispose();layer.remove();}};
 }

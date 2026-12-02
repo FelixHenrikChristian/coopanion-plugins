@@ -82,7 +82,7 @@ try{
   assert.ok(declaration,'Home page appears in official WebUI manifest');
   const initial=await until(async()=>{const value=await json(origin,statusPath);return value.appearance?.connected&&value;},'initial appearance');
   assert.equal(initial.phase,'life');assert.equal(initial.appearance.descriptor.skin.figure,'fixture-round');
-  assert.equal(initial.life.version,5);
+  assert.equal(initial.life.version,6);
   assert.equal(initial.life.garden.plots.length,8);
   assert.ok(initial.life.garden.plots.filter(plot=>!process.argv.includes('--report-only')||plot.id!=='plot-8').every(plot=>plot.stage==='empty'&&plot.cropId===null));
 
@@ -117,7 +117,7 @@ try{
   report.checks.nativePrompt='Official template editor API exposes five variables; role-free template is absent from Core desktop prefix';
   await invoke('settings',[{autonomy:false}]);
   await invoke('cancel');
-  if(process.argv.includes('--report-only'))report.checks.desktopReport=await verifyHostChatReport({provider,invoke,json,origin,feed,original,until,clockFile});
+  if(process.argv.includes('--report-only'))report.checks.desktopReport=await verifyHostChatReport({provider,invoke,json,origin,stream,feed,original,until,clockFile});
   else {report.checks.chat=await verifyHostChat({provider,invoke,json,origin,stream,until,pause,original,configFile:join(deployment,'config.json')});const requests=await provider.audit();assert.ok(JSON.stringify(requests.find(row=>row.kind==='request'&&row.plan==='home-dedup').input).includes(environmentMarker));assert.ok(!JSON.stringify(requests.find(row=>row.kind==='request'&&row.plan==='desktop-bridge').input).includes(environmentMarker));}
   await json(origin,'/api/prompts/reset',{key:promptKey});assert.equal((await homePrompt()).origin,'package');
   if(!process.argv.includes('--report-only')&&process.env.COO_HOME_PLAYWRIGHT_MODULE&&process.env.COO_HOME_BROWSER){
@@ -224,7 +224,7 @@ try{
   const restored=await json(origin,statusPath);
   assert.equal(restored.life.current.id,pending.life.current.id,'Home did not restore the persisted in-progress activity');
   assert.equal(restored.life.autonomy,false);
-  assert.equal(restored.life.version,5);
+  assert.equal(restored.life.version,6);
   assert.equal(restored.life.garden.plots.find(plot=>plot.id==='plot-1').stage,'empty');
   assert.equal(restored.life.current.cropId,'spring-onion');
   assert.ok(!restored.chat.messages.some(message=>message.text.includes('must not be saved')));
@@ -233,7 +233,7 @@ try{
     assert.equal(events.events.filter(event=>event.senderKey===report.checks.desktopReport.senderKey).length,1,'Restart redelivered an official garden report');
     report.checks.desktopReport.restartDidNotDuplicate=true;
   }
-  report.checks.garden='Eight empty plots loaded; a schema-5 sowing task and selected crop remain pending through a real World stop/start';
+  report.checks.garden='Eight empty plots loaded; a saved sowing task and selected crop remain pending through a real World stop/start';
   report.checks.lifecycle='Disable closes the panel stream; reenable restores the saved independent home task and appearance watcher';
   console.log(JSON.stringify(report,null,2));
 }catch(error){

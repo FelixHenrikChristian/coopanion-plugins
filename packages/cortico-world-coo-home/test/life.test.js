@@ -27,6 +27,61 @@ test('every approved action is reachable; arrival is distinct from completion',(
   assert.equal(count,75);
 });
 
+test('screens switch on at the occupied seat, pause preserves it and interrupting releases it',()=>{
+  for(const [itemId,actionId,screen,seat] of [
+    ['living.tv','tv','living.tv','living.sofa'],['study.laptop','type','study.laptop','study.desk'],
+    ['living.sofa','tv','living.tv','living.sofa'],['study.desk','desk','study.laptop','study.desk']
+  ]){
+    const f=fixture();f.life.settings({autonomy:false});
+    f.life.itemState(screen).on=false;
+    const task=f.life.command({itemId,actionId}).current;
+    assert.equal(f.life.snapshot().items[screen].on,false);
+    f.set(task.arrivalAt);const at=f.life.advance();
+    assert.equal(at.items[screen].on,true);assert.equal(at.items[seat].active,true);
+    f.life.pause();
+    const restored=new HomeLife({layout,state:f.life.export(),clock:f.now});
+    assert.equal(restored.snapshot().items[seat].active,true);
+    restored.cancel();assert.ok(!restored.snapshot().items[seat]?.active);assert.equal(restored.state.moments.length,0);
+  }
+});
+
+test('bathing and sleeping use their existing pose only at arrival and release the fixture on interruption',()=>{
+  for(const [itemId,actionId,effect] of [['bedroom.bed','sleep','rest'],['bathroom.shower','bath','steam']]){
+    const f=fixture();f.life.settings({autonomy:false});
+    let prior=f.life.snapshot().needs;
+    const task=f.life.command({itemId,actionId}).current;
+    f.set(task.arrivalAt-1);assert.ok(!f.life.advance().items[itemId]?.active);
+    f.set(task.arrivalAt);let state=f.life.advance();
+    assert.equal(state.items[itemId].active,true);assert.equal(state.items[itemId].effect,effect);
+    assert.notEqual(state.current.pose.kind,'stand');
+    state=f.life.pause();prior=state.needs;
+    f.add(60000);assert.deepEqual(f.life.advance().needs,prior);
+    const replaced=f.life.command({itemId:'living.sofa',actionId:'sit'});
+    assert.ok(!replaced.items[itemId].active);assert.ok(replaced.recent.some(e=>e.id===task.id&&e.outcome==='superseded'));
+  }
+});
+
+test('a reading bookmark advances one finished chapter, survives a restart and remembers each book separately',()=>{
+  const f=fixture();f.life.settings({autonomy:false});
+  const read=(bookId)=>f.life.command({itemId:'study.books',actionId:'read',bookId}).current;
+  let task=read('last-tram');assert.equal(task.chapter,0);f.set(task.arrivalAt+1000);f.life.advance();f.life.cancel();
+  assert.deepEqual(f.life.state.library.marks,{});assert.ok(!f.life.state.moments.length);
+  task=read();assert.equal(task.bookId,'last-tram');f.set(task.endsAt);f.life.advance();
+  task=read('tea-notes');f.set(task.endsAt);f.life.advance();
+  task=read('last-tram');assert.equal(task.chapter,1);
+  const restored=new HomeLife({layout,state:f.life.export(),clock:f.now,timezone:'UTC'});
+  f.set(task.endsAt);restored.advance();
+  task=restored.command({itemId:'study.desk',actionId:'read'}).current;assert.equal(task.chapter,2);
+  f.set(task.endsAt);const result=restored.advance();
+  assert.deepEqual(result.library.marks['last-tram'],{count:3,finished:true});
+  assert.deepEqual(result.library.marks['tea-notes'],{count:1,finished:false});
+  assert.equal(result.moments.filter(m=>m.kind==='book').length,1);assert.match(result.moments.at(-1).text,/头班车/);
+  assert.throws(()=>restored.command({itemId:'bedroom.bed',actionId:'sleep',bookId:'last-tram'}));
+  const legacy=f.life.export();legacy.version=5;delete legacy.library;delete legacy.current.bookId;delete legacy.current.chapter;
+  const migrated=new HomeLife({layout,state:legacy,clock:f.now});assert.ok(migrated.snapshot().current.bookId);
+  assert.equal(migrated.export().version,6);
+});
+
 test('manual tasks supersede autonomy and queued manual work preserves order',()=>{
   const f=fixture();f.add(20_000);f.life.advance();assert.equal(f.life.state.current.source,'autonomous');const automatic=f.life.state.current.id;
   const first=f.life.command({itemId:'living.sofa',actionId:'sit'}).current;
@@ -130,7 +185,7 @@ test('walk validates the floor, ignores client height and rejects blocked/outsid
 
 test('migration and saves exclude non-household data and reject malformed jobs',()=>{
   const f=fixture();const raw={...f.life.export(),version:0,figure:'private-fixture-sentinel',chat:[{text:'not-household'}],unknown:'not-household'};
-  const normalized=normalizeLifeState(raw,layout,f.now());assert.equal(normalized.version,5);assert.ok(!JSON.stringify(normalized).includes('private-fixture-sentinel'));assert.ok(!JSON.stringify(normalized).includes('not-household'));
+  const normalized=normalizeLifeState(raw,layout,f.now());assert.equal(normalized.version,6);assert.ok(!JSON.stringify(normalized).includes('private-fixture-sentinel'));assert.ok(!JSON.stringify(normalized).includes('not-household'));
   f.life.command({itemId:'living.sofa',actionId:'sit'});const bad=f.life.export();bad.current.actionId='unavailable';assert.throws(()=>normalizeLifeState(bad,layout,f.now()),/action/);
   const crossed=f.life.export();crossed.current.route=[{position:layout.spawn,at:1},{position:[999,0,999],at:2}];assert.throws(()=>normalizeLifeState(crossed,layout,f.now()),/walkable/);
 });

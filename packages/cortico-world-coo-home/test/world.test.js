@@ -23,6 +23,41 @@ function fixture(){
   return{world,bridges,storage,setTime:value=>{time=value;},setFailure:value=>{failSave=value;},saved:()=>saved};
 }
 
+test('an hour of hidden paused time writes no redundant household checkpoints',async()=>{
+  const f=fixture();let writes=0;
+  const save=f.storage.save;f.storage.save=async value=>{writes++;await save(value);};
+  await f.world.start();
+  try{
+    await f.world.control('pause',[]);const initial=writes;
+    for(let i=1;i<=3600;i++){f.setTime(1_000_000+1000*i);await f.world.tick({timer:true});}
+    assert.equal(writes,initial);
+    await f.world.tick();assert.equal(writes,initial);
+    assert.equal(f.world.status().life.paused,true);
+    await f.world.control('resume',[]);assert.equal(writes,initial+1);
+  }finally{await f.world.stop();}
+});
+
+test('a hidden growing bed wakes on time and checkpoints its ripe event exactly once',async()=>{
+  const f=fixture(),world=f.world;let writes=0;
+  const save=f.storage.save;f.storage.save=async value=>{writes++;await save(value);};
+  await world.start();
+  try{
+    await world.control('settings',[{autonomy:false}]);
+    for(const actionId of ['sow','water']){
+      const {life}=await world.control('command',[{itemId:'plot-1',actionId,...(actionId==='sow'?{cropId:'spring-onion'}:{})}]);
+      f.setTime(life.current.endsAt+1);await world.tick({timer:true});
+    }
+    const start=world.life.state.updatedAt,before=writes;
+    const readyAt=world.life.state.garden.plots[0].readyAt;
+    for(let sec=1;sec<=3600;sec++){
+      f.setTime(start+sec*1000);await world.tick({timer:true});
+    }
+    const ripe=f.saved().garden.events.filter(e=>e.kind==='ripe');
+    assert.equal(ripe.length,1);assert.equal(ripe[0].at,readyAt);assert.ok(writes-before<=14);
+    await world.stop();await world.start();assert.equal(world.life.state.garden.events.filter(e=>e.kind==='ripe').length,1);
+  }finally{await world.stop();}
+});
+
 test('home declares its limited tool and garden reports without changing persona prompts',()=>{
   assert.equal(definition.id,'coo-home');assert.equal(definition.describe.tools[0].name,'coo_home');assert.equal(definition.describe.events[0].type,'coo-home.garden');
   assert.equal(definition.defaults().enabled,false);assert.equal(definition.defaults().aiEnabled,false);

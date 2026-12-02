@@ -13,6 +13,19 @@ function localClock(zone){
   return formatters.get(key);
 }
 export const dayAt=(time,zone)=>localClock(zone).format(time).slice(0,10);
+function currentHarvestOffer(events,plots){
+  const rows=events.filter(e=>e.kind==='ripe'&&plots.some(p=>p.id===e.plotId&&p.stage==='ripe'&&p.cropId===e.cropId&&p.cycle===e.cycle));
+  if(!rows.length)return null;
+  const ids=rows.map(e=>e.id).sort().join('|');
+  return {id:'harvest-'+createHash('sha256').update(ids).digest('hex').slice(0,20),plots:rows.map(e=>({itemId:e.plotId,cropId:e.cropId,cycle:e.cycle}))};
+}
+function savedOffer(value){
+  if(!value)return null;
+  if(!/^harvest-[a-f0-9]{20}$/.test(value.id)||!Array.isArray(value.plots)||!value.plots.length||value.plots.length>8||
+     new Set(value.plots.map(p=>p?.itemId)).size!==value.plots.length||
+     value.plots.some(p=>!/^plot-[1-8]$/.test(p?.itemId)||!Number.isSafeInteger(p.cycle)||p.cycle<1||typeof p.cropId!=='string'||p.cropId.length>32))throw Error('Invalid harvest invitation.');
+  return {id:value.id,plots:value.plots.map(({itemId,cropId,cycle})=>({itemId,cropId,cycle}))};
+}
 function validateSettings(patch,base=BRAIN_DEFAULTS){
   if(!plain(patch)||Object.keys(patch).some(key=>!Object.hasOwn(BRAIN_DEFAULTS,key)))throw safeError('HOME_SETTINGS','家园 AI 设置无效。');
   const value={...base,...patch};
@@ -25,7 +38,7 @@ export function normalizeBrain(raw){
   if(!plain(raw)||raw.version!==1||!plain(raw.usage)||!/^\d{4}-\d{2}-\d{2}$/.test(raw.usage.day)||!['calls','reports'].every(key=>Number.isSafeInteger(raw.usage[key])&&raw.usage[key]>=0)||!Number.isFinite(raw.nextPlanAt)||!Number.isFinite(raw.lastReportAt)||!Array.isArray(raw.seen)||raw.seen.length>256||raw.seen.some(id=>typeof id!=='string'||id.length>120))throw Error('Invalid home AI save');
   const settings=validateSettings(raw.settings),outbox=raw.outbox;
   if(outbox!==null&&(!plain(outbox)||!/^home-report:[a-f0-9]{24}$/.test(outbox.id)||!Number.isFinite(outbox.at)||!Array.isArray(outbox.eventIds)||outbox.eventIds.length>64||outbox.eventIds.some(id=>typeof id!=='string'||id.length>120)||typeof outbox.text!=='string'||outbox.text.length>500||typeof outbox.wake!=='boolean'))throw Error('Invalid home report');
-  return{pendingCursor:Number.isSafeInteger(raw.pendingCursor)?raw.pendingCursor:null,sharingSince:Number.isFinite(raw.sharingSince)?raw.sharingSince:null,lastDailyAt:Number(raw.lastDailyAt)||0,version:1,revision:Math.max(0,Math.floor(raw.revision??0)),settings,usage:{day:raw.usage.day,calls:raw.usage.calls,reports:raw.usage.reports},nextPlanAt:raw.nextPlanAt,lastReportAt:raw.lastReportAt,seen:[...new Set(raw.seen)],outbox:outbox?{type:outbox.type==='coo-home.life'?'coo-home.life':'coo-home.garden',dailyText:typeof outbox.dailyText==='string'?outbox.dailyText.slice(0,400):'',id:outbox.id,at:outbox.at,eventIds:clone(outbox.eventIds),text:outbox.text,wake:outbox.wake}:null};
+  return{harvestOffer:savedOffer(raw.harvestOffer),lastTopics:(Array.isArray(raw.lastTopics)?raw.lastTopics:[]).filter(k=>typeof k==='string'&&k.length<40).slice(-2),pendingCursor:Number.isSafeInteger(raw.pendingCursor)?raw.pendingCursor:null,sharingSince:Number.isFinite(raw.sharingSince)?raw.sharingSince:null,lastDailyAt:Number(raw.lastDailyAt)||0,version:1,revision:Math.max(0,Math.floor(raw.revision??0)),settings,usage:{day:raw.usage.day,calls:raw.usage.calls,reports:raw.usage.reports},nextPlanAt:raw.nextPlanAt,lastReportAt:raw.lastReportAt,seen:[...new Set(raw.seen)],outbox:outbox?{type:outbox.type==='coo-home.life'?'coo-home.life':'coo-home.garden',dailyText:typeof outbox.dailyText==='string'?outbox.dailyText.slice(0,400):'',id:outbox.id,at:outbox.at,eventIds:clone(outbox.eventIds),text:outbox.text,wake:outbox.wake}:null};
 }
 
 export class HomeBrain{
@@ -50,7 +63,7 @@ export class HomeBrain{
   snapshot(){return{revision:this.state.revision,settings:clone(this.state.settings),usage:clone(this.state.usage),nextPlanAt:this.state.nextPlanAt,lastReportAt:this.state.lastReportAt,job:this.job?clone(this.job):null,storage:{ok:!this.storageError,message:this.storageError}};}
   async settings(patch){
     const next=validateSettings(patch,this.state.settings);this.cancel();
-    await this.update(()=>{const was=this.state.settings.aiEnabled;if(next.desktopReports!==this.state.settings.desktopReports){this.state.sharingSince=this.clock();this.state.outbox=null;}
+    await this.update(()=>{const was=this.state.settings.aiEnabled;if(next.desktopReports!==this.state.settings.desktopReports){this.state.sharingSince=this.clock();this.state.outbox=null;this.state.harvestOffer=null;}
       this.state.settings=next;if(!was&&next.aiEnabled)this.state.nextPlanAt=this.clock()+5000;else this.state.nextPlanAt=Math.max(this.clock(),Math.min(this.state.nextPlanAt,this.clock()+next.intervalMinutes*60_000));});return this.snapshot();
   }
   cancel(){if(this.active){this.active.controller.abort();this.active=null;this.job={status:'cancelled',at:this.clock()};this.onChange();}}
@@ -89,17 +102,24 @@ export class HomeBrain{
       (e.at>=since||e.kind==='ripe'&&plots.some(p=>p.id===e.plotId&&p.cycle===e.cycle&&p.stage==='ripe')));
     const gardenSummary=gardenText(garden,plots);
     const moments=(view.moments??[]).filter(m=>m.at>=since&&m.at>(this.state.lastDailyAt??0));
-    const distinct=[...new Map(moments.map(m=>[m.kind,m])).values()].sort((a,b)=>b.at-a.at);
+    // A routine breakfast can go in the evening recap. A request from the user or
+    // a visit to the tea room has more to say, particularly if yesterday differed.
+    const eligible=moments.filter(m=>hour>=18||dayAt(m.at,this.timezone)===local.slice(0,10)&&
+      (m.kind==='book'||!m.routine&&m.source!=='autonomous'&&!['eat','cook','desk'].includes(m.kind)));
+    const score=m=>(m.source==='manual'?3:0)+(['book','recipe','teahouse'].includes(m.kind)?3:0)-(this.state.lastTopics?.includes(m.kind)?4:0);
+    const sorted=eligible.slice().sort((a,b)=>score(b)-score(a)||b.at-a.at);
+    const kinds=new Set(),distinct=[];
+    for(const m of sorted)if(!kinds.has(m.kind)){kinds.add(m.kind);distinct.push(m);}
     const day=local.slice(0,10);
-    const dailyDue=moments.length>0&&dayAt(this.state.lastDailyAt||0,this.timezone)!==day&&
-      (distinct.length>=2||now-moments[0].at>=2*HOUR);
+    const dailyDue=distinct.length>0&&dayAt(this.state.lastDailyAt||0,this.timezone)!==day&&
+      (distinct.length>=2||hour>=18||now-Math.min(...eligible.map(m=>m.at))>=2*HOUR);
     if(!this.state.outbox){
       if(!gardenSummary&&!dailyDue)return;
       // The first ripe timestamp anchors a single batch even if more beds ripen.
       if(gardenSummary&&garden.every(e=>e.kind==='ripe')&&now-Math.min(...garden.map(e=>e.at))<60_000)return;
       const used=this.state.usage.day===day?this.state.usage.reports:0;
       if(used>=this.state.settings.dailyReports)return;
-      const dailyText=distinct.slice(0,2).reverse().map(m=>dayAt(m.at,this.timezone)+' '+m.text).join('，');
+      const dailyText=distinct.slice(0,2).sort((a,b)=>a.at-b.at).map(m=>dayAt(m.at,this.timezone)+' '+m.text).join('，');
       const ids=gardenSummary?garden.map(e=>e.id):distinct.slice(0,2).map(m=>m.id);
       const type=gardenSummary?'coo-home.garden':'coo-home.life';
       const facts=gardenSummary||dailyText;
@@ -114,32 +134,39 @@ export class HomeBrain{
     const existing=(await this.host.store?.range?.({source:'coo-home',senderKey:box.id,limit:1}))?.[0];
     let cursor=existing?.cursor;
     const isGarden=box.type!=='coo-home.life';
+    let offer=existing?.meta?.harvestOffer??null;
     // Refresh crop facts on retries: a previously ripe crop may already be sold or harvested.
     const summary=isGarden?gardenSummary:box.text;
     if(!existing&&summary&&box.at>=since&&this.started&&this.state.settings.desktopReports){
       // Keep only one home wake-up in a paused or gated Core queue.
       const previous=this.state.pendingCursor;
       let carry='';
-      let eventIds=box.eventIds;
+      let eventIds=isGarden?[...new Set([...box.eventIds,...garden.map(e=>e.id)])].slice(-64):box.eventIds;
       if(previous&&this.host.withdrawPending&&await this.host.withdrawPending(previous)){
         const prior=this.host.store?.get?.(previous);
         const oldIds=new Set(prior?.meta?.eventIds??[]);
         const heldGarden=(view.garden?.events??[]).filter(e=>oldIds.has(e.id)&&!box.eventIds.includes(e.id));
         const heldDaily=(view.moments??[]).filter(m=>oldIds.has(m.id)&&m.at>=since);
-        eventIds=[...new Set([...heldGarden.map(e=>e.id),...heldDaily.slice(-2).map(m=>m.id),...box.eventIds])].slice(-64);
+        eventIds=[...new Set([...heldGarden.map(e=>e.id),...heldDaily.slice(-2).map(m=>m.id),...eventIds])].slice(-64);
         carry=[gardenText(heldGarden,plots),...heldDaily.slice(-2).map(m=>dayAt(m.at,this.timezone)+' '+m.text)].filter(Boolean).join('，');
       }
       if(!this.started||!this.state.settings.desktopReports)return;
       const facts=isGarden?'家园菜园近况：'+summary+(box.dailyText?'。家园生活片段：'+box.dailyText:''):summary;
+      offer=currentHarvestOffer((view.garden?.events??[]).filter(e=>eventIds.includes(e.id)),plots);
+      const invitation=offer?' 可以问主人要不要去采收。主人明确答应这次邀请后，调用 coo_home 的 acceptHarvest，offerId 为 '+offer.id+'。':'';
       const published=await this.host.pushEvent({type:box.type??'coo-home.garden',source:'coo-home',origin:'external',ts:new Date(now).toISOString(),senderKey:box.id,
-        text:facts+(carry?'。此前还有：'+carry:'')+'。请用当前角色的口吻自然地和主人说一两句，只聊这些已经发生的事。合适时可以顺着这件事问主人一个轻松的问题。',meta:{eventIds}},{trigger:'debounce'});
+        text:facts+(carry?'。此前还有：'+carry:'')+'。请用当前角色的口吻自然地和主人说一两句，只聊这些已经发生的事。合适时可以顺着这件事问主人一个轻松的问题。'+invitation,meta:{eventIds,...(offer?{harvestOffer:offer}:{})}},{trigger:'debounce'});
       cursor=published?.cursor;
     }
     await this.update(()=>{
       if(this.state.outbox?.id!==box.id)return;
       this.state.pendingCursor=Number.isSafeInteger(cursor)?cursor:null;
       this.state.seen=[...new Set([...this.state.seen,...box.eventIds,...(!existing&&isGarden?garden.map(e=>e.id):[])])].slice(-256);
-      if(!isGarden||box.dailyText)this.state.lastDailyAt=now;
+      if(offer)this.state.harvestOffer=savedOffer(offer);
+      if(!isGarden||box.dailyText){
+        this.state.lastDailyAt=now;
+        this.state.lastTopics=(view.moments??[]).filter(m=>(box.dailyText||box.text).includes(m.text)).slice(-2).map(m=>m.kind);
+      }
       this.state.lastReportAt=now;this.state.outbox=null;
     });
   }
