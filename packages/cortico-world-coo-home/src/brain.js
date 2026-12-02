@@ -6,6 +6,7 @@ import {safeError,checkAbort,settleWithin} from './model.js';
 const clone=structuredClone,plain=value=>!!value&&typeof value==='object'&&!Array.isArray(value);
 export const BRAIN_DEFAULTS=Object.freeze({aiEnabled:false,intervalMinutes:30,dailyCalls:12,dailyReports:4,desktopReports:true});
 const COOLDOWN=15*60_000;
+const eveningTopics=new Set(['eat','cook','desk','bath','shower','sleep','nap']);
 const formatters=new Map();
 function localClock(zone){
   const key=zone||Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -105,8 +106,10 @@ export class HomeBrain{
     // A routine breakfast can go in the evening recap. A request from the user or
     // a visit to the tea room has more to say, particularly if yesterday differed.
     const eligible=moments.filter(m=>hour>=18||dayAt(m.at,this.timezone)===local.slice(0,10)&&
-      (m.kind==='book'||!m.routine&&m.source!=='autonomous'&&!['eat','cook','desk'].includes(m.kind)));
-    const score=m=>(m.source==='manual'?3:0)+(['book','recipe','teahouse'].includes(m.kind)?3:0)-(this.state.lastTopics?.includes(m.kind)?4:0);
+      (m.kind==='book'||!m.routine&&m.source!=='autonomous'&&!eveningTopics.has(m.kind)));
+    const score=m=>
+      (m.source==='manual'?3:0)+(['book','recipe','teahouse'].includes(m.kind)?3:0)
+      -(this.state.lastTopics?.includes(m.kind)?4:0)-(eveningTopics.has(m.kind)?2:0);
     const sorted=eligible.slice().sort((a,b)=>score(b)-score(a)||b.at-a.at);
     const kinds=new Set(),distinct=[];
     for(const m of sorted)if(!kinds.has(m.kind)){kinds.add(m.kind);distinct.push(m);}

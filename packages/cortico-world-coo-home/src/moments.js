@@ -2,17 +2,20 @@
 import {CROP_CATALOG} from './garden.js';
 import {economyItem} from './economy.js';
 export const HOUR=3_600_000, HISTORY=48*HOUR;
-const activities={tv:'在客厅看了电视',read:'读了一会儿书',draw:'画了一会儿画',tea:'在家沏了茶'};
+const activities={
+  tv:'在客厅看了电视',read:'读了一会儿书',draw:'画了一会儿画',tea:'在家沏了茶',
+  desk:'在书房用了一会儿电脑',bath:'泡了个澡',shower:'冲了个澡',
+  sleep:'在卧室睡了一觉',nap:'小睡了一会儿',eat:'吃了点东西',cook:'在厨房备了餐'
+};
 
 export function rememberMoment(journal,task,time,transaction,reading=null){
-  const kind=task.commerce?.quote.kind??task.actionId;
+  const kind=task.commerce?.quote.kind??(task.actionId==='type'?'desk':task.actionId);
   let text=Object.hasOwn(activities,kind)?activities[kind]:null;
   if(task.routine){
     const period=task.routine.key.split('/')[1];
     const meal={morning:'早餐',lunch:'午饭',dinner:'晚饭'}[period];
     if(kind==='eat'&&meal)text='在餐桌吃了'+meal;
     if(kind==='cook'&&meal)text='在厨房准备了'+meal;
-    if(kind==='desk')text='在书房用了一会儿电脑';
   }
   if(task.commerce){
     if(transaction?.taskId!==task.id)return;

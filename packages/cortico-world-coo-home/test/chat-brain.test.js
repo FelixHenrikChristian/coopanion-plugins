@@ -113,6 +113,32 @@ test('quiet hours merge stale ripe and harvest facts; daily chat has its own onc
   await brain.settings({desktopReports:false});now+=24*3600000;await brain.report();assert.equal(sent.length,2);await brain.stop();
 });
 
+test('the journal remembers completed everyday actions without a daytime wake-up',async t=>{
+  const hour=3_600_000;
+  const f=fixture(),sent=[];
+  f.setTime(Date.UTC(2030,0,2,9));
+  await f.world.start({pushEvent:async event=>{sent.push(event);return {cursor:sent.length};}});
+  t.after(()=>f.world.stop());
+  await f.invoke('settings',{autonomy:false});
+  const today=async()=>(await f.invoke('todayJournal')).entries.map(entry=>entry.text);
+  const finish=async(itemId,actionId)=>{
+    const {life}=await f.invoke('command',{itemId,actionId});
+    f.setTime(life.current.endsAt);await f.world.tick();
+  };
+  await finish('study.laptop','type');
+  await finish('study.desk','desk');
+  const bath=await f.invoke('command',{itemId:'bathroom.shower',actionId:'bath'});
+  f.setTime(bath.life.current.arrivalAt);await f.world.tick();await f.invoke('cancel');
+  assert.deepEqual(await today(),['在书房用了一会儿电脑']);
+  await finish('bathroom.shower','bath');
+  await finish('bedroom.bed','sleep');
+  assert.deepEqual(await today(),['在卧室睡了一觉','泡了个澡','在书房用了一会儿电脑']);
+  f.setTime(f.now()+3*hour);await f.world.brain.report();
+  assert.equal(sent.length,0);
+  f.setTime(Date.UTC(2030,0,2,18));await f.world.brain.report();
+  assert.equal(sent.length,1);assert.equal(sent[0].type,'coo-home.life');
+});
+
 test('one daily moment waits two hours while startup history and cancelled activities stay out',async()=>{
   const f=fixture();await f.world.start();await f.invoke('settings',{autonomy:false});
   const watch=await f.invoke('command',{itemId:'living.tv',actionId:'tv'});assert.ok(watch.life.current);
