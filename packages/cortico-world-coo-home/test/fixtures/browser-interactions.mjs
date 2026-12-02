@@ -84,4 +84,21 @@ export async function verifyBrowserInteractions({fixture,page,shot,markerPixels,
   assert.equal(memory.after.textures,memory.baseline.textures,'Hover must not allocate screen targets');
   assert.equal(memory.hover.drawCalls,0);
   report.checks.hover={...before.hover,idleRaycasts:idle.picks-before.hover.picks,geometryDelta:memory.after.geometries-memory.baseline.geometries,textureDelta:memory.after.textures-memory.baseline.textures};
+
+  const images=await page.evaluate(()=>{
+    const scene=window.__homeHarness.panel.scene,designs=['rainy-market','tea-eaves','evening-crossing'];
+    let root=scene.getObject('corridor.gallery');while(root.parent)root=root.parent;
+    const frame=root.getObjectByName('Corridor postcard'),originalMaterial=frame.material,texture=frame.material.map;
+    const original=texture.image.toDataURL(),versions=[],prints=new Set([original]);
+    for(const id of designs){
+      scene.setGalleryPostcard(id);const version=texture.version;
+      prints.add(texture.image.toDataURL());scene.setGalleryPostcard(id);versions.push(texture.version-version);
+    }
+    scene.setGalleryPostcard(null);
+    return {distinct:prints.size,restored:texture.image.toDataURL()===original,
+      reused:frame.material===originalMaterial&&frame.material.map===texture,repeatUploads:versions};
+  });
+  assert.equal(images.distinct,4);assert(images.restored&&images.reused);
+  assert.deepEqual(images.repeatUploads,[0,0,0]);
+  report.checks.postcard=images;
 }

@@ -53,6 +53,66 @@ test('a delivered harvest invitation redeems only those original crop cycles, on
   }finally{await f.world.stop();}
 });
 
+async function eveningHome(t){
+  const f=fixture({run:()=>{throw Error('An invitation must not call the home model');}}),sent=[];
+  const rows=[];
+  const host={pushEvent:async e=>{const record={...e,cursor:rows.length+1};rows.push(record);sent.push(record);return record;},
+    store:{range:async({source,senderKey,fromCursor=0})=>rows.filter(e=>e.source===source&&e.senderKey===senderKey&&e.cursor>=fromCursor).slice(-1)}};
+  function reply(senderKey='desktop-pet.chat',type='desktop-pet.message',meta={}){
+    rows.push({source:'desktop-pet',senderKey,type,meta,cursor:rows.length+1,get text(){throw Error('The home must not read desktop message text');}});
+  }
+  reply(); // An earlier user message must not authorize the later invitation.
+  const start=Date.UTC(2030,0,1,18);
+  f.setTime(start);await f.world.start(host);t.after(()=>f.world.stop());
+  async function advance(at){f.setTime(at);await f.world.tick();await f.world.brain.reporting;}
+  await advance(start+20*60000); // Dinner is finished and has its own journal report.
+  await advance(start+90*60000);
+  const invite=sent.find(e=>e.meta.tvOffer);
+  assert.ok(invite);assert.equal(invite.type,'coo-home.life');assert.match(invite.text,/还没有去沙发/);
+  return {f,host,sent,advance,reply,offer:invite.meta.tvOffer};
+}
+
+test('desktop television invitation needs an answer, walks to the sofa, and replay survives a restart',async t=>{
+  const {f,host,sent,offer,advance,reply}=await eveningHome(t);
+  assert.notEqual(f.world.life.state.current?.actionId,'tv');
+  assert.equal(f.world.status().brain.usage.calls,0);assert.equal(f.world.visible(),false);
+  assert.equal((await tool(f,strict({operation:'status'}))).life.tvOffer.id,offer.id);
+  const answer=strict({operation:'acceptTV',offerId:offer.id});
+  assert.equal((await tool(f,{...answer,offerId:'tv-00000000000000000000'})).ok,false);
+  assert.equal((await tool(f,answer,'unsolicited')).ok,false);
+  reply('desktop-pet.answer','desktop-pet.answer',{dismissed:true});
+  assert.equal((await tool(f,answer,'dismissed-popup')).ok,false);
+  reply('desktop-pet.voice','desktop-pet.speech');
+  await f.world.stop();await f.world.start(host);
+  f.setFailure(true);assert.equal((await tool(f,answer)).ok,false);f.setFailure(false);
+  const result=await tool(f,answer);assert.equal(result.outcome,'accepted');
+  const {current}=f.world.status().life;assert.equal(current.itemId,'living.sofa');assert.equal(current.actionId,'tv');assert.equal(current.phase,'walking');
+  assert.equal(result.life.tvOffer,null);assert.equal(f.world.life.state.receipts.filter(r=>r.key===offer.id).length,1);
+  await advance(current.arrivalAt);assert.equal(f.world.status().life.current.phase,'acting');assert.equal(f.world.status().life.items['living.tv'].active,true);
+  await advance(current.endsAt);assert.ok(f.world.status().life.recent.some(r=>r.id===current.id&&r.outcome==='completed'));
+  await f.world.stop();await f.world.start(host);assert.equal((await tool(f,answer,'desktop-retry')).duplicate,true);
+  assert.equal((await tool(f,{...answer,operation:'declineTV'})).ok,false);
+  assert.equal(sent.filter(e=>e.meta.tvOffer).length,1);
+});
+
+test('declining a television invitation leaves the current activity alone and never reopens the invitation',async t=>{
+  const {f,host,offer,reply}=await eveningHome(t);reply();
+  const taskId=f.world.life.state.current?.id,manual=f.world.manualEpoch;
+  const args=strict({operation:'declineTV',offerId:offer.id});
+  assert.equal((await tool(f,args)).outcome,'declined');
+  assert.equal(f.world.manualEpoch,manual);assert.equal(f.world.life.state.current?.id,taskId);
+  assert.equal(f.world.homeView().tvOffer,null);
+  await f.world.stop();await f.world.start(host);
+  assert.equal((await tool(f,args)).duplicate,true);assert.equal((await tool(f,{...args,operation:'acceptTV'})).ok,false);
+});
+
+test('a later manual activity cannot be interrupted by a delayed television answer',async t=>{
+  const {f,offer}=await eveningHome(t);
+  const next=(await f.invoke('command',{itemId:'study.desk',actionId:'draw'})).life.current;
+  const result=await tool(f,strict({operation:'acceptTV',offerId:offer.id}));
+  assert.equal(result.ok,false);assert.equal(f.world.life.state.current.id,next.id);
+});
+
 test('returning after midnight shows yesterday’s settled purchases separately across the long DST day',async t=>{
   const f=fixture();
   f.world.ctx.timezone='America/New_York';

@@ -27,6 +27,50 @@ test('every approved action is reachable; arrival is distinct from completion',(
   assert.equal(count,75);
 });
 
+test('a finished drawing hangs one postcard, and abandoning the next drawing keeps it framed',()=>{
+  const f=fixture();f.life.settings({autonomy:false});
+  const draw=()=>f.life.command({itemId:'study.desk',actionId:'draw'}).current;
+  assert.equal(f.life.snapshot().postcard,null);
+  const first=draw();
+  f.set(first.arrivalAt);assert.equal(f.life.advance().postcard,null);
+  f.set(first.endsAt);const finished=f.life.advance();
+  const card={id:'rainy-market',completedAt:first.endsAt};
+  assert.deepEqual(finished.postcard,card);
+  assert.match(finished.moments.at(-1).text,/雨音便利店/);
+  const interrupted=draw();
+  f.set(interrupted.endsAt-1);f.life.advance();
+  const gallery=f.life.command({itemId:'corridor.gallery',actionId:'look'});
+  assert.deepEqual(gallery.postcard,card);
+  assert.equal(gallery.current.label,'欣赏明信片《雨音便利店》');
+  f.set(gallery.current.endsAt);f.life.advance();
+  assert.deepEqual(f.life.export().postcard,card);
+  assert.equal(f.life.state.moments.filter(row=>row.kind==='draw').length,1);
+  for(const id of ['tea-eaves','evening-crossing','rainy-market']){
+    const task=draw();f.set(task.endsAt);
+    const next=f.life.advance();assert.deepEqual(next.postcard,{id,completedAt:task.endsAt});
+  }
+});
+
+test('v6 in-progress drawing finishes once offline and survives subsequent reloads',()=>{
+  const f=fixture();f.life.settings({autonomy:false});
+  const task=f.life.command({itemId:'study.desk',actionId:'draw'}).current;
+  f.set(task.arrivalAt);f.life.advance();
+  const legacy=f.life.export();legacy.version=6;delete legacy.postcard;
+  const restored=new HomeLife({layout,state:legacy,clock:f.now});
+  assert.equal(restored.snapshot().postcard,null);
+  assert.equal(restored.state.items['study.desk'].active,true);
+  f.set(task.endsAt+7_200_000);restored.advance(f.now(),{offline:true});
+  const card={id:'rainy-market',completedAt:task.endsAt};
+  const reread=new HomeLife({layout,state:restored.export(),clock:f.now});
+  assert.deepEqual(reread.advance().postcard,card);
+  assert.equal(reread.export().version,7);
+  assert.equal(reread.state.moments.filter(row=>row.kind==='draw').length,1);
+  assert.equal(reread.state.items['study.desk'].uses,1);
+  const invalid=reread.export();invalid.postcard.id='unknown-card';
+  assert.throws(()=>normalizeLifeState(invalid,layout,f.now()),/postcard/);
+  delete invalid.postcard;assert.throws(()=>normalizeLifeState(invalid,layout,f.now()),/postcard/);
+});
+
 test('screens switch on at the occupied seat, pause preserves it and interrupting releases it',()=>{
   for(const [itemId,actionId,screen,seat] of [
     ['living.tv','tv','living.tv','living.sofa'],['study.laptop','type','study.laptop','study.desk'],
@@ -79,7 +123,7 @@ test('a reading bookmark advances one finished chapter, survives a restart and r
   assert.throws(()=>restored.command({itemId:'bedroom.bed',actionId:'sleep',bookId:'last-tram'}));
   const legacy=f.life.export();legacy.version=5;delete legacy.library;delete legacy.current.bookId;delete legacy.current.chapter;
   const migrated=new HomeLife({layout,state:legacy,clock:f.now});assert.ok(migrated.snapshot().current.bookId);
-  assert.equal(migrated.export().version,6);
+  assert.equal(migrated.export().version,7);
 });
 
 test('queued planting extends an existing plan to the other empty beds without sowing or watering twice',()=>{
@@ -203,7 +247,7 @@ test('walk validates the floor, ignores client height and rejects blocked/outsid
 
 test('migration and saves exclude non-household data and reject malformed jobs',()=>{
   const f=fixture();const raw={...f.life.export(),version:0,figure:'private-fixture-sentinel',chat:[{text:'not-household'}],unknown:'not-household'};
-  const normalized=normalizeLifeState(raw,layout,f.now());assert.equal(normalized.version,6);assert.ok(!JSON.stringify(normalized).includes('private-fixture-sentinel'));assert.ok(!JSON.stringify(normalized).includes('not-household'));
+  const normalized=normalizeLifeState(raw,layout,f.now());assert.equal(normalized.version,7);assert.ok(!JSON.stringify(normalized).includes('private-fixture-sentinel'));assert.ok(!JSON.stringify(normalized).includes('not-household'));
   f.life.command({itemId:'living.sofa',actionId:'sit'});const bad=f.life.export();bad.current.actionId='unavailable';assert.throws(()=>normalizeLifeState(bad,layout,f.now()),/action/);
   const crossed=f.life.export();crossed.current.route=[{position:layout.spawn,at:1},{position:[999,0,999],at:2}];assert.throws(()=>normalizeLifeState(crossed,layout,f.now()),/walkable/);
 });

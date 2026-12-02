@@ -37,7 +37,7 @@ water:'浇水',desk:'看电脑',draw:'绘画',type:'打字',shower:'淋浴',bath
 visit:'走进去',shop:'选购商品',buy:'购买商品',sell:'出售农作物',orderTea:'点茶品茶',consume:'吃喝背包里的食物'};
 const itemLabels={
   'living.tv':{toggle:'开关电视'},'bedroom.bedside':{toggle:'开关纸灯'},
-  'study.laptop':{desk:'看电脑',type:'键盘打字',toggle:'开关电脑'},
+  'study.desk':{draw:'画一张街角明信片'},'study.laptop':{desk:'看电脑',type:'键盘打字',toggle:'开关电脑'},
   'living.coffeeTable':{drink:'喝茶'},
   'bedroom.wardrobe':{dress:'整理衣装',open:'整理衣柜'},'kitchen.fridge':{open:'查看冰箱',snack:'吃家常点心（免费）'},
   'dining.dining':{eat:'吃简餐（免费）'},

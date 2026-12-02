@@ -12,7 +12,7 @@ import {HomePreferences,homePromptDocument} from './preferences.js';
 import {HOME_DEFAULTS,HOME_SETTING_KEYS,homeConfigGroups,readHomeConfig,migrateHomeConfig} from './native-config.js';
 import {economyCatalog} from './economy.js';
 
-const OPERATIONS=['status','catalog','command','gardenPlan','acceptHarvest','commerce','walk','cancel','pause','resume'];
+const OPERATIONS=['status','catalog','command','gardenPlan','acceptHarvest','acceptTV','declineTV','commerce','walk','cancel','pause','resume'];
 const PARAMETERS={operation:{type:'string',enum:OPERATIONS},itemId:{type:['string','null']},actionId:{type:['string','null']},cropId:{type:['string','null'],enum:[...CROP_CATALOG.map(crop=>crop.id),null]},plotIds:{type:['array','null'],items:{type:'string'},minItems:1,maxItems:8},position:{type:['array','null'],items:{type:'number'},minItems:3,maxItems:3},enqueue:{type:['boolean','null']}};
 Object.assign(PARAMETERS,{bookId:{type:['string','null'],enum:[...BOOKS.map(b=>b.id),null]},eatAfter:{type:['boolean','null']},offerId:{type:['string','null']},kind:{type:['string','null'],enum:['buy','sell','tea','consume','cook',null]},lines:{type:['array','null'],minItems:1,maxItems:20,items:{type:'object',additionalProperties:false,required:['itemId','quantity'],properties:{itemId:{type:'string'},quantity:{type:'integer',minimum:1,maximum:1_000_000_000}}}},seatId:{type:['string','null'],enum:['teahouse.cushion.front','teahouse.cushion.back',null]}});
 const TOOL={name:'coo_home',strict:true,description:'查询和控制独立的 coo 家园。先用 catalog 找物件、动作和作物。不适用的字段填 null。command/walk 安排单项活动；gardenPlan 用 plotIds 和 cropId 一次安排最多8块田的播种及首次浇水，自动跳过已种同作物或被其他作物占用的田，不会铲除现有作物。批量种田必须用 gardenPlan，不能逐条发送互相覆盖的播种指令。回执 accepted/queued 仅表示安排，只有 recent 或 plans 的 completed 才表示完成。status 的 schedule 表示当前作息和待完成步骤，current 为正在执行的活动；moments 提供近两天已完成的生活片段，回答今天的活动时按 localDay 筛选，只转述记录中的事实。不会操作桌面角色或衣装。',tags:['read','act','write'],parameters:{type:'object',additionalProperties:false,required:Object.keys(PARAMETERS),properties:PARAMETERS}};
@@ -21,7 +21,8 @@ TOOL.description+=' 同一条桌面指令先收再卖或先买种再播时，从
 TOOL.description+=' 用户可以在可阅读的家具安排 command read，并使用 catalog.books 中的 bookId 指定书籍；一本书按章记录，只有完成的章节可当作实际读过的内容。';
 TOOL.description+=' 用户指定用收成做菜时，commerce kind=cook，每次一份，lines 选择 economy 目录中有 recipe 的菜品。eatAfter=true 会做好后去餐桌吃；否则存入背包。';
 TOOL.description+=' 只有当前对话中主人明确答应刚才的采收邀请（例如“去吧”）时才使用 acceptHarvest 和该邀请的 offerId；仅采收原先提醒的成熟作物。status 返回 life.harvestOffer。';
-export const DESCRIBE=Object.freeze({tools:[TOOL],events:[{type:'coo-home.garden',description:'独立家园的作物成熟与采收近况；不会包含家园聊天记录。',trigger:'debounce'},{type:'coo-home.life',description:'从家园已完成的真实活动中选取日常片段与桌面主人分享。',trigger:'debounce'}]});
+TOOL.description+=' 桌面角色可以邀请主人一起看电视。仅在桌面对话中主人明确答应或拒绝刚才那次看电视邀请时，用 acceptTV 或 declineTV 和同一 offerId；收到邀请事件本身不要代主人答应。status 的 life.tvOffer 为当前有效的邀请。拒绝只结束邀请；主人未答、话题不明或已过期时不要派工。';
+export const DESCRIBE=Object.freeze({tools:[TOOL],events:[{type:'coo-home.garden',description:'独立家园的作物成熟与采收近况；不会包含家园聊天记录。',trigger:'debounce'},{type:'coo-home.life',description:'从已完成的家园活动中选取日常片段。晚间空闲时，Coo 也可以邀请主人一起看电视。',trigger:'debounce'}]});
 const plain=value=>!!value&&typeof value==='object'&&!Array.isArray(value);
 function toolArgs(value){
   if(!plain(value)||!OPERATIONS.includes(value.operation))throw safeError('HOME_COMMAND','请选择有效的家园操作。');
@@ -29,7 +30,7 @@ function toolArgs(value){
   // Responses strict schemas fill all optional slots. Only known null slots
   // mean omitted; unknown keys and unrelated non-null values still fail closed.
   value=Object.fromEntries(Object.entries(value).filter(([,entry])=>entry!==null));
-  const allowed=value.operation==='acceptHarvest'?['operation','offerId']:value.operation==='command'?['operation','itemId','actionId','cropId','bookId','enqueue']:value.operation==='gardenPlan'?['operation','plotIds','cropId','enqueue']:value.operation==='commerce'?['operation','kind','lines','seatId','eatAfter','enqueue']:value.operation==='walk'?['operation','position','enqueue']:['operation'];
+  const allowed=['acceptHarvest','acceptTV','declineTV'].includes(value.operation)?['operation','offerId']:value.operation==='command'?['operation','itemId','actionId','cropId','bookId','enqueue']:value.operation==='gardenPlan'?['operation','plotIds','cropId','enqueue']:value.operation==='commerce'?['operation','kind','lines','seatId','eatAfter','enqueue']:value.operation==='walk'?['operation','position','enqueue']:['operation'];
   if(Object.keys(value).some(key=>!allowed.includes(key)))throw safeError('HOME_COMMAND','家园操作包含不支持的参数。');
   const args={operation:value.operation};
   if(value.operation==='command'){
@@ -39,6 +40,10 @@ function toolArgs(value){
   }
   if(value.operation==='acceptHarvest'){
     if(typeof value.offerId!=='string'||!/^harvest-[a-f0-9]{20}$/.test(value.offerId))throw safeError('HOME_COMMAND','请选择刚刚收到的成熟作物邀请。');
+    args.offerId=value.offerId;
+  }
+  if(['acceptTV','declineTV'].includes(value.operation)){
+    if(typeof value.offerId!=='string'||!/^tv-[a-f0-9]{20}$/.test(value.offerId))throw safeError('HOME_COMMAND','请选择刚刚收到的看电视邀请。');
     args.offerId=value.offerId;
   }
   if(value.operation==='gardenPlan'){
@@ -228,7 +233,24 @@ export class CooHomeWorld{
     const moments=[...latest.values()].sort((a,b)=>a.at-b.at);
     const invitation=this.brain?.state.harvestOffer;
     const hasRipeOffer=invitation&&!this.life.state.receipts.some(r=>r.key===invitation.id)&&invitation.plots.some(row=>state.garden.plots.some(p=>p.id===row.itemId&&p.stage==='ripe'&&p.cropId===row.cropId&&p.cycle===row.cycle));
-    return{library:state.library,harvestOffer:hasRipeOffer?structuredClone(invitation):null,now:state.now,schedule:state.schedule,localDay:dayAt(state.now,zone),moments,paused:state.paused,autonomy:state.autonomy,position:state.position,needs:state.needs,current:brief(state.current),queue:state.queue.map(brief),plans:state.plans,recent:state.recent,items:state.items,inventory:state.inventory,wallet:state.wallet,transactions:state.transactions,garden:{plots:state.garden.plots,crops:state.garden.crops,totalHarvests:state.garden.totalHarvests}};
+    const tvOffer=this.pendingTelevision(state);
+    return{library:state.library,postcard:state.postcard,tvOffer,harvestOffer:hasRipeOffer?structuredClone(invitation):null,now:state.now,schedule:state.schedule,localDay:dayAt(state.now,zone),moments,paused:state.paused,autonomy:state.autonomy,position:state.position,needs:state.needs,current:brief(state.current),queue:state.queue.map(brief),plans:state.plans,recent:state.recent,items:state.items,inventory:state.inventory,wallet:state.wallet,transactions:state.transactions,garden:{plots:state.garden.plots,crops:state.garden.crops,totalHarvests:state.garden.totalHarvests}};
+  }
+  async hasDesktopReply(inviteCursor){
+    const store=this.host.store;
+    if(!Number.isSafeInteger(inviteCursor)||!store?.range)return false;
+    // The official desktop input is archived before the model's reply turn.
+    // Only check its envelope: home never inspects the person's words or audio.
+    for(const [senderKey,type] of [['desktop-pet.chat','desktop-pet.message'],['desktop-pet.text','desktop-pet.message'],['desktop-pet.voice','desktop-pet.speech'],['desktop-pet.answer','desktop-pet.answer']]){
+      const [input]=await store.range({source:'desktop-pet',senderKey,fromCursor:inviteCursor+1,limit:1});
+      if(input?.cursor>inviteCursor&&input.source==='desktop-pet'&&input.senderKey===senderKey&&input.type===type&&
+        !(type==='desktop-pet.answer'&&input.meta?.dismissed===true))return true;
+    }
+    return false;
+  }
+  pendingTelevision(state){
+    const offer=this.brain?.televisionInvitation(state,this.clock());
+    return offer&&!this.life.state.receipts.some(row=>row.key===offer.id)?{...offer}:null;
   }
   todayJournal(period='today'){
     const zone=this.ctx.timezone??Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -282,11 +304,13 @@ export class CooHomeWorld{
         if(args.operation==='status')return{ok:true,life:this.homeView()};
         if(args.operation==='catalog')return{ok:true,...this.toolCatalog()};
         if(mode.source==='chat'&&(mode.active.manualEpoch!==this.manualEpoch||mode.active.lifecycle!==this.lifecycle))throw safeError('HOME_CANCELLED','已经收到更新的手动操作，这条旧聊天中的动作未执行。');
+        const answeringTV=args.operation==='acceptTV'||args.operation==='declineTV';
+        if(answeringTV&&mode.source!=='desktop')throw safeError('HOME_COMMAND','请在收到邀请的桌面对话中答复。');
         const fingerprint=JSON.stringify(args),callId=context.callId;
-        const key=args.operation==='acceptHarvest'?args.offerId:typeof callId==='string'&&callId.length<=160?createHash('sha256').update(JSON.stringify([mode.source,mode.active?.id??context.role??'',mode.source==='desktop'&&Number.isSafeInteger(context.round)?context.round:null,callId])).digest('hex'):null;
+        const key=answeringTV||args.operation==='acceptHarvest'?args.offerId:typeof callId==='string'&&callId.length<=160?createHash('sha256').update(JSON.stringify([mode.source,mode.active?.id??context.role??'',mode.source==='desktop'&&Number.isSafeInteger(context.round)?context.round:null,callId])).digest('hex'):null;
         const previousReceipt=key?this.life.state.receipts.find(row=>row.key===key):null;
         if(previousReceipt){
-          if(previousReceipt.fingerprint!==fingerprint)throw safeError('HOME_COMMAND','重复的工具编号不能更换参数。');
+          if(previousReceipt.fingerprint!==fingerprint)throw safeError('HOME_COMMAND',answeringTV?'这次看电视邀请已经答复过了。':'重复的工具编号不能更换参数。');
           const result={...previousReceipt.result};
           if(args.operation==='commerce'){
             const receipt=this.life.state.economy.requests.find(row=>row.transactionId===result.transactionId);
@@ -296,7 +320,11 @@ export class CooHomeWorld{
         }
         if(mode.source==='autonomous'&&(!['command','walk'].includes(args.operation)||args.enqueue||mode.active.acted))throw safeError('HOME_COMMAND','每次 AI 计划只允许安排一项家园动作。');
         if(args.operation==='acceptHarvest'&&args.offerId!==this.brain.state.harvestOffer?.id)throw safeError('HOME_COMMAND','这次采收邀请已失效，请查看当前菜畦。');
-        if(mode.source!=='autonomous'){this.manual();if(mode.source==='chat')mode.active.manualEpoch=this.manualEpoch;}
+        if(answeringTV){
+          if(this.pendingTelevision(this.readLife())?.id!==args.offerId)throw safeError('HOME_COMMAND','这次看电视邀请已经失效，继续当前的安排。');
+          if(!await this.hasDesktopReply(this.brain.state.pendingCursor))throw safeError('HOME_COMMAND','还没有收到邀请之后的桌面答复，请先等主人回答。');
+        }
+        if(mode.source!=='autonomous'&&!answeringTV){this.manual();if(mode.source==='chat')mode.active.manualEpoch=this.manualEpoch;}
         const previous=this.life.export();let value;
         try{
           checkAbort(context.signal);
@@ -308,6 +336,14 @@ export class CooHomeWorld{
           if(ownPending&&['command','gardenPlan','acceptHarvest','commerce','walk'].includes(args.operation))effective.enqueue=true;
           if(mode.source==='autonomous')this.life.autonomous(args);
           else if(args.operation==='acceptHarvest')value=this.life.acceptHarvest(this.brain.state.harvestOffer,effective.enqueue);
+          else if(answeringTV){
+            this.life.advance();
+            if(this.pendingTelevision(this.life.snapshot())?.id!==args.offerId)throw safeError('HOME_COMMAND','Coo 的安排已经变化，这次看电视邀请已结束。');
+            if(args.operation==='acceptTV'){
+              this.life.command({itemId:'living.sofa',actionId:'tv'});
+              value={ok:true,accepted:true,outcome:'accepted',taskId:this.life.state.current.id};
+            }else value={ok:true,outcome:'declined'};
+          }
           else if(args.operation==='gardenPlan')value=this.life.gardenPlan(effective);
           else if(args.operation==='commerce'){
             const suffix=key??randomUUID(),existing=this.life.state.economy?.requests?.find?.(order=>order.requestId?.endsWith(':'+suffix));
@@ -320,9 +356,9 @@ export class CooHomeWorld{
           if(['command','walk'].includes(args.operation)){
             const task=effective.enqueue&&this.life.state.queue.length?this.life.state.queue.at(-1):this.life.state.current;
             value={ok:true,accepted:true,taskId:task.id,outcome:task===this.life.state.current?'accepted':'queued'};
-          }else if(!['gardenPlan','acceptHarvest','commerce'].includes(args.operation))value={ok:true,outcome:{cancel:'cancelled',pause:'paused',resume:'resumed'}[args.operation]};
+          }else if(!answeringTV&&!['gardenPlan','acceptHarvest','commerce'].includes(args.operation))value={ok:true,outcome:{cancel:'cancelled',pause:'paused',resume:'resumed'}[args.operation]};
           if(key){this.life.state.receipts.push({key,fingerprint,result:value});this.life.state.receipts=this.life.state.receipts.slice(-128);}
-          await this.persist();if(mode.source==='autonomous')mode.active.acted=true;
+          await this.persist();if(args.operation==='acceptTV')this.manual();if(mode.source==='autonomous')mode.active.acted=true;
           if(mode.source==='chat'&&value.accepted){mode.active.acceptedTaskIds??=new Set();for(const id of value.taskIds??[value.taskId])mode.active.acceptedTaskIds.add(id);}
         }catch(error){this.life=new HomeLife({layout:this.layout,state:previous,clock:this.clock,timezone:this.ctx.timezone});this.broadcast();throw error;}
         this.broadcast();return{...value,life:this.homeView()};

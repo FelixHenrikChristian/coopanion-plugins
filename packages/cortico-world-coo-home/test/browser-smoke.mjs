@@ -104,7 +104,9 @@ try {
   }
 
   await ready();
-  if(process.argv.includes('--commerce-only')){
+  if(process.argv.includes('--postcard-only')){
+    await verifyBrowserLife({ fixture, page, root, canvas, view, painted, shot, markerPixels, report, postcardOnly: true });
+  }else if(process.argv.includes('--commerce-only')){
     report.checks.commerce=await verifyBrowserCommerce({fixture,page,root,canvas,view,painted,shot,markerPixels});
   }else if(process.argv.includes('--garden-only')){
     report.checks.garden=await verifyBrowserGarden({fixture,page,root,canvas,view,painted,shot});

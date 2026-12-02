@@ -48,7 +48,7 @@ test('home cooking reserves owned vegetables, settles at the chosen surface, and
 });
 
 test('initial coins, free onions and paid seed prices have increasing per-bed net returns',()=>{
-  const f=fixture();assert.equal(f.life.state.version,6);assert.deepEqual(f.life.snapshot().wallet,{balance:100,reserved:0,available:100});assert.deepEqual(f.life.snapshot().inventory,{items:[],kindCount:0});
+  const f=fixture();assert.equal(f.life.state.version,7);assert.deepEqual(f.life.snapshot().wallet,{balance:100,reserved:0,available:100});assert.deepEqual(f.life.snapshot().inventory,{items:[],kindCount:0});
   assert.deepEqual(CROP_CATALOG.map(c=>c.seedPrice),[0,8,12,18,24,32,40,50]);
   const profits=CROP_CATALOG.map(c=>c.yieldCount*c.sellPrice-c.seedPrice);assert.deepEqual(profits,[24,40,48,66,76,100,104,130]);
   assert.ok(profits.every((value,index)=>!index||value>profits[index-1]));assert.equal(ECONOMY_CATALOG.filter(i=>i.category==='food'&&!i.recipe).length,10);
@@ -211,5 +211,5 @@ test('saved reservations reject orphaned receipts, altered quotes and impossible
   const orphan=structuredClone(saved);orphan.current=null;assert.throws(()=>normalizeLifeState(orphan,layout,f.now()),/Orphaned/);
   const missing=structuredClone(saved);missing.economy.requests=[];assert.throws(()=>normalizeLifeState(missing,layout,f.now()),/reservation/);
   const poor=structuredClone(saved);poor.economy.balance=1;assert.throws(()=>normalizeLifeState(poor,layout,f.now()),/reservations/);
-  const future=structuredClone(saved);future.version=7;assert.throws(()=>normalizeLifeState(future,layout,f.now()),error=>error.code==='HOME_SAVE_UNSUPPORTED');
+  const future=structuredClone(saved);future.version=8;assert.throws(()=>normalizeLifeState(future,layout,f.now()),error=>error.code==='HOME_SAVE_UNSUPPORTED');
 });

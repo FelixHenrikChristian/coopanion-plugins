@@ -277,6 +277,62 @@ test('turning off desktop reports withdraws queued and in-flight reminders',asyn
   assert.equal(queue.size,0);assert.equal(brain.state.harvestOffer,null);await brain.stop();
 });
 
+test('television invites respect evening leisure, quiet hours, offline expiry and the shared daily report budget',async t=>{
+  const hour=3_600_000,start=Date.UTC(2030,0,2,18);let now=start;
+  const archive=[],queue=new Set(),store=memory(),view={autonomy:true,paused:false,manualUntil:0,current:null,queue:[],schedule:{next:null},needs:{energy:80,hunger:80,hygiene:80,comfort:80},moments:[],garden:{plots:[],events:[]}};
+  const options={clock:()=>now,timezone:'UTC',store,context:()=>view,model:{run(){assert.fail('A home model is not needed');}},
+    host:{pushEvent:async e=>{const cursor=archive.length+1;archive.push({...e,cursor});queue.add(cursor);return{cursor};},withdrawPending:async id=>queue.delete(id),
+      store:{get:id=>archive.find(e=>e.cursor===id),range:({senderKey})=>archive.filter(e=>e.senderKey===senderKey)}}};
+  let brain=new HomeBrain(options);await brain.start();t.after(()=>brain.stop());
+  now=start+30*60000;await brain.report();assert.equal(archive.length,0);
+  now=start+hour;await brain.settings({dailyReports:0});await brain.report();assert.equal(archive.length,0);
+  await brain.settings({dailyReports:1});view.paused=true;await brain.report();view.paused=false;
+  view.autonomy=false;await brain.report();view.autonomy=true;
+  view.current={source:'manual',actionId:'read'};await brain.report();view.current=null;
+  view.needs.hunger=20;await brain.report();view.needs.hunger=80;
+  view.schedule.next={itemId:'dining.dining',actionId:'eat'};await brain.report();view.schedule.next=null;
+  assert.equal(archive.length,0);await brain.report();
+  assert.equal(archive.length,1);assert.equal(brain.state.usage.reports,1);assert.ok(brain.televisionInvitation(view));
+  await brain.stop();brain=new HomeBrain(options);await brain.start();await brain.report();assert.equal(archive.length,1);
+  now+=30*60000;await brain.report();assert.equal(queue.size,0);assert.equal(brain.televisionInvitation(view),null);
+  now=start+24*hour+hour;await brain.report();assert.equal(archive.length,1,'next evening should be quiet');
+  now=start+48*hour+4*hour;await brain.report();assert.equal(archive.length,1);
+  now=start+72*hour+2*hour+55*60000;await brain.report();assert.equal(archive.length,2);
+  assert.equal(archive[1].meta.tvOffer.expiresAt-now,5*60000,'the displayed deadline ends at 21:00');
+  assert.notEqual(archive[0].meta.tvOffer.id,archive[1].meta.tvOffer.id);
+  await brain.settings({desktopReports:false});assert.equal(queue.size,0);assert.equal(brain.state.tvOffer,null);
+});
+
+test('an archived television invite with an unacknowledged save is withdrawn during quiet hours after restart',async t=>{
+  const start=Date.UTC(2030,0,2,18);let now=start,fail=false;
+  const archive=[],queued=new Set(),disk=memory();
+  const options={clock:()=>now,timezone:'UTC',
+    store:{...disk,save:async state=>{if(fail&&!state.outbox)throw Error('disk unavailable');await disk.save(state);}},
+    context:()=>({autonomy:true,manualUntil:0,needs:{energy:70,hunger:70,hygiene:70,comfort:70}}),
+    host:{pushEvent:async e=>{archive.push({...e,cursor:1});queued.add(1);return{cursor:1};},
+      withdrawPending:async id=>queued.delete(id),store:{range:({senderKey})=>archive.filter(e=>e.senderKey===senderKey)}}};
+  let brain=new HomeBrain(options);await brain.start();
+  now+=3_600_000;fail=true;await assert.rejects(brain.report());assert.equal(queued.size,1);assert.ok(disk.read().outbox.tvOffer);
+  await brain.stop();fail=false;now+=4*3_600_000;brain=new HomeBrain(options);await brain.start();t.after(()=>brain.stop());
+  await brain.report();assert.equal(queued.size,0);assert.equal(archive.length,1);
+  assert.equal(brain.state.outbox,null);assert.equal(brain.televisionInvitation(options.context()),null);
+});
+
+test('a mature crop question takes priority over a queued television invitation',async t=>{
+  let now=Date.UTC(2030,0,2,18);
+  const queue=new Set(),archive=[],view={autonomy:true,manualUntil:0,current:null,needs:{energy:90,hunger:90,hygiene:90,comfort:90},garden:{events:[],plots:[]}};
+  const brain=new HomeBrain({clock:()=>now,timezone:'UTC',store:memory(),context:()=>view,
+    host:{pushEvent:async e=>{const cursor=archive.length+1;archive.push(e);queue.add(cursor);return{cursor};},
+      withdrawPending:async id=>queue.delete(id),store:{range:()=>[],get:cursor=>archive[cursor-1]}}});
+  await brain.start();t.after(()=>brain.stop());
+  now+=3_600_000;await brain.report();assert.ok(brain.televisionInvitation(view));assert.equal(queue.size,1);
+  view.garden.plots.push({id:'plot-2',cycle:1,cropId:'tomato',stage:'ripe'});
+  view.garden.events.push({id:'garden:plot-2:1:ripe',kind:'ripe',plotId:'plot-2',cycle:1,cropId:'tomato',at:now});
+  now+=16*60000;await brain.report();
+  assert.equal(archive.length,2);assert.equal(queue.size,1);assert.ok(archive[1].meta.harvestOffer?.id);
+  assert.equal(archive[1].meta.tvOffer,undefined);assert.equal(brain.televisionInvitation(view),null);
+});
+
 test('future chat and brain versions block writes and preserve all original files',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'home-chat-save-'));t.after(async()=>{assert.equal(dirname(resolve(dir)),resolve(tmpdir()));assert.ok(basename(dir).startsWith('home-chat-save-'));await rm(dir,{recursive:true,force:true});});
   await mkdir(join(dir,'coo-home'));

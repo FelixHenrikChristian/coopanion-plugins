@@ -2,7 +2,55 @@ import assert from 'node:assert/strict';
 import { getNavigationData } from '../../../../scenes/amane-mart/src/navigation-data.js';
 import { createNavigationQuery } from '../../../../scenes/amane-mart/src/navigation-query.js';
 
-export async function verifyBrowserLife({ fixture, page, root, canvas, view, painted, shot, markerPixels, report }) {
+async function verifyPostcard({ fixture, page, clickItem, until, view, painted, shot }) {
+  const state = () => fixture.snapshot().life;
+  const gallery = () => page.evaluate(() => window.__homeHarness.panel.scene.getGalleryPostcard());
+  fixture.holdClock(true);
+  try {
+    await fixture.invoke('cancel');
+    assert.equal(await gallery(), null);
+    await clickItem('study.desk', 'draw');
+    const drawing = state().current;
+    await until(drawing.arrivalAt);
+    assert.equal(state().current.phase, 'acting');
+    assert.equal(await gallery(), null);
+    await shot('postcard-at-the-desk');
+    await until(drawing.endsAt);
+    const first = state().postcard;
+    assert.equal(first.id, 'rainy-market');
+    await page.waitForFunction(id => window.__homeHarness.panel.scene.getGalleryPostcard() === id, first.id);
+
+    await clickItem('study.desk', 'draw');
+    await until(state().current.arrivalAt);
+    await fixture.invoke('cancel');
+    assert.deepEqual(state().postcard, first);
+    assert.equal(await gallery(), first.id);
+
+    await page.evaluate(() => window.__homeHarness.unmount());
+    await fixture.restart(60_000);
+    await page.evaluate(() => window.__homeHarness.mount());
+    await page.waitForFunction(id => window.__homeHarness.panel?.scene.getGalleryPostcard() === id, first.id);
+    assert.deepEqual(state().postcard, first);
+
+    await clickItem('corridor.gallery', 'look');
+    await until(state().current.arrivalAt);
+    assert.equal(state().current.phase, 'acting');
+    await view('walls');
+    await page.evaluate(() => {
+      const scene = window.__homeHarness.panel.scene;
+      const [x, y, z] = scene.getItem('corridor.gallery').anchor;
+      scene.setCameraPose({eye:[x + .45, y + .8, z - 3], target:[x, y + .45, z]});
+    });
+    await painted(4);
+    await shot('postcard-in-the-hall');
+    await until(state().current.endsAt);
+    return { design: first.id, displayedAfterWorldRestart: true, interruptedDrawingKeptOriginal: true };
+  } finally {
+    fixture.holdClock(false);
+  }
+}
+
+export async function verifyBrowserLife({ fixture, page, root, canvas, view, painted, shot, markerPixels, report, postcardOnly = false }) {
   const geometry = createNavigationQuery(getNavigationData());
   async function sync(state) {
     await page.waitForFunction(({ revision, now }) => {
@@ -66,6 +114,11 @@ export async function verifyBrowserLife({ fixture, page, root, canvas, view, pai
   }
 
   await invoke('settings', [{ autonomy: false }]);
+  const runPostcard = () => verifyPostcard({ fixture, page, clickItem, until, view, painted, shot });
+  if (postcardOnly) {
+    report.checks.postcard = await runPostcard();
+    return;
+  }
   await view('open');
   const initialGeometry = await page.evaluate(() => window.__homeHarness.panel.scene.getNavigationData());
   for (const mode of ['exterior', 'walls', 'cutaway', 'open']) {
@@ -175,4 +228,5 @@ export async function verifyBrowserLife({ fixture, page, root, canvas, view, pai
   seating['living.sofa'] = seatedPixels;
   report.checks.seatedVisibility = seating;
   report.checks.furnitureActions = 'Real menu selection, bedside fallback and supported seated pose';
+  report.checks.postcard = await runPostcard();
 }

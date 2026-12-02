@@ -27,6 +27,7 @@
     "src/life.js",
     "src/routine.js",
     "src/library.js",
+    "src/postcards.js",
     "src/storage.js",
     "src/garden.js",
     "src/moments.js",

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {createGalleryPostcard} from './gallery-postcard.js';
 import {buildDiningPendant} from './dining-pendant.js';
 import {layHomeFloor} from './home-floor.js';
 import {dressStudyWalls} from './study-walls.js';
@@ -349,18 +350,24 @@ export function buildHomeShell(k){
   // A small print shelf and shaded reading light make the corridor a lived-in
   // side of the partition, with the bedroom alcove on the opposite face.
   paperSconce(bedHead,.257,1.859,-.093,-1);
+  let galleryPostcard;
   const hallPrints=[['#496b71','#b2c6ac','#e2b88e'],['#787e70','#d6c79d','#a76a59']];
   hallPrints.forEach(([bg,inkColor,sun],i)=>{
     const x=.780+i*.615;
     const cv=document.createElement('canvas');cv.width=192;cv.height=240;const c=cv.getContext('2d');
-    c.fillStyle='#e7dfc8';c.fillRect(0,0,192,240);c.fillStyle=bg;c.fillRect(12,12,168,205);
-    c.fillStyle=sun;c.beginPath();c.arc(i?133:76,i?81:68,i?22:27,0,Math.PI*2);c.fill();
-    c.strokeStyle=inkColor;c.lineWidth=4;
-    for(let j=0;j<9;j++){c.beginPath();const y=126+j*7;c.moveTo(12,y);c.quadraticCurveTo(65,y-(i?36:22),102,y+2);c.quadraticCurveTo(130,y+(i?18:9),180,y-4);c.stroke();}
-    c.fillStyle='#9a5b4d';c.fillRect(151,223,18,7);
+    function drawOriginal(){
+      c.fillStyle='#e7dfc8';c.fillRect(0,0,192,240);c.fillStyle=bg;c.fillRect(12,12,168,205);
+      c.fillStyle=sun;c.beginPath();c.arc(i?133:76,i?81:68,i?22:27,0,Math.PI*2);c.fill();
+      c.strokeStyle=inkColor;c.lineWidth=4;
+      for(let j=0;j<9;j++){c.beginPath();const y=126+j*7;c.moveTo(12,y);c.quadraticCurveTo(65,y-(i?36:22),102,y+2);c.quadraticCurveTo(130,y+(i?18:9),180,y-4);c.stroke();}
+      c.fillStyle='#9a5b4d';c.fillRect(151,223,18,7);
+    }
+    drawOriginal();
     const mt=new THREE.CanvasTexture(cv);mt.colorSpace=THREE.SRGBColorSpace;
+    if(i===1)galleryPostcard=createGalleryPostcard(mt,drawOriginal);
     box(bedHead,x,1.844,-.083,.537,.641,.054,timber);
     const f=new THREE.Mesh(new THREE.PlaneGeometry(.488,.591),new THREE.MeshStandardMaterial({map:mt,roughness:.90}));
+    if(i===1)f.name='Corridor postcard';
     f.position.set(x,1.844,-.115);f.rotation.y=Math.PI;bedHead.add(f);
   });
   box(bedHead,1.074,1.506,-.107,1.279,.033,.147,cedar[1]);
@@ -579,5 +586,5 @@ export function buildHomeShell(k){
   box(terrace,-4.15,3.716,15.67,.051,.912,.053,ink);box(terrace,-4.15,4.151,15.67,.139,.103,.122,slate);
   box(terrace,-4.15,4.131,15.745,.083,.054,.037,'#e3ac89',warm);
   // Door, bedroom, bath, hall and both balcony exits retain open pedestrian spans.
-  return {roof,walls};
+  return {roof,walls,galleryPostcard};
 }

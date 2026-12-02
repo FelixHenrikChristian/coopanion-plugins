@@ -58,6 +58,22 @@ test('a hidden growing bed wakes on time and checkpoints its ripe event exactly 
   }finally{await world.stop();}
 });
 
+test('the hallway and journal keep their previous picture until the drawing is durably saved',async t=>{
+  const f=fixture(),world=f.world;await world.start();t.after(()=>world.stop());
+  const ui=(method,...args)=>world.webUi().invoke('home',method,args);
+  const draw=async()=>(await ui('command',{itemId:'study.desk',actionId:'draw'})).life.current;
+  await ui('settings',{autonomy:false});
+  const first=await draw();f.setTime(first.endsAt);await world.tick();
+  const second=await draw();f.setTime(second.endsAt);
+  f.setFailure(true);await assert.rejects(world.tick(),{code:'HOME_SAVE'});
+  assert.equal(world.status().life.postcard.id,'rainy-market');
+  assert.equal(f.saved().postcard.id,'rainy-market');
+  assert.equal(world.status().life.moments.filter(row=>row.kind==='draw').length,1);
+  f.setFailure(false);await world.tick();await world.stop();await world.start();
+  assert.deepEqual(world.status().life.postcard,{id:'tea-eaves',completedAt:second.endsAt});
+  assert.equal(world.status().life.moments.filter(row=>row.kind==='draw').length,2);
+});
+
 test('ripe harvest button binds the displayed beds and survives duplicate clicks, replacement and restart',async t=>{
   const f=fixture(),w=f.world;await w.start();t.after(()=>w.stop());
   const ui=(name,...args)=>w.webUi().invoke('home',name,args);

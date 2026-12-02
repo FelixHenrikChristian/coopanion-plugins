@@ -93,7 +93,46 @@ export async function verifyHostChatReport({provider,invoke,json,origin,stream,f
   await writeFile(clockFile,String(now));
   await expectSpeech('coo-home.life',/在厨房准备了午饭.*在餐桌吃了午饭/,lunch,'coo-home.lunch');
   assert.equal((await invoke('status')).brain.usage.calls,0);
+
+  // Let the dinner routine finish first. No manual TV order or home-planning
+  // model call prompts the desktop invitation.
+  const tvQuestion='我想去沙发上看会儿电视，一起来吗？';
+  await json(origin,'/api/run/pause',{});
+  await invoke('settings',[{autonomy:true}]);
+  await advance(Date.UTC(2026,0,3,18,12));
+  await advance(Date.UTC(2026,0,3,19,25));
+  const tvEvent=await until(async()=>(await history('coo-home')).find(e=>e.meta?.tvOffer),'Core stored a TV invitation');
+  const offerId=tvEvent.meta.tvOffer.id;
+  // Even if the proactive model calls the tool while composing its question,
+  // only a subsequent desktop input can answer the invitation.
+  await provider.plan({id:'coo-home.invite-tv',match:'家园休闲邀请',steps:[
+    {calls:[{id:'premature-tv-approval',args:{operation:'acceptTV',offerId}}]},
+    {calls:[{id:'ask-about-tv',name:'pet_say',args:{script:tvQuestion}}]},
+    {text:'Done.'}
+  ]});
+  await json(origin,'/api/run/resume',{});
+  await expectSpeech('coo-home.life',/家园休闲邀请/,tvQuestion,'coo-home.invite-tv');
+  const automaticTurn=(await provider.audit()).find(r=>r.kind==='request'&&r.plan==='coo-home.invite-tv'&&r.index===1);
+  assert.match(JSON.stringify(automaticTurn?.input??[]),/还没有收到邀请之后的桌面答复/);
+  const before=(await invoke('status')).life;
+  assert.ok(!(before.current?.source==='manual'&&before.current?.actionId==='tv'),'An invitation cannot accept itself');
+  await provider.plan({id:'coo-home.accept-tv',match:'好呀',steps:[
+    {calls:[{id:'accept-tv-invitation',args:{operation:'acceptTV',offerId}}]},
+    {text:'我这就去沙发。'}
+  ]});
+  desktop.send(JSON.stringify({t:'send',id:'confirm-tv-invitation',text:'好呀'}));
+  const accepted=await until(async()=>{
+    const {current}= (await invoke('status')).life;
+    return current?.itemId==='living.sofa'&&current?.actionId==='tv'&&current.source==='manual'&&current;
+  },'desktop reply sends Coo to the sofa');
+  await advance(accepted.arrivalAt+1);
+  const watching=(await invoke('status')).life;
+  assert.equal(watching.current.phase,'acting');
+  assert.equal(watching.current.id,accepted.id);
+  await advance(accepted.endsAt+1);
+  assert.ok((await invoke('status')).life.recent.some(r=>r.id===accepted.id&&r.outcome==='completed'));
+  assert.equal((await invoke('status')).brain.usage.calls,0);
   await invoke('settings',[{autonomy:false}]);
   await json(origin,'/api/run/pause',{});
-  return {senderKey,hiddenWithAIOff:true,autonomousLunchToDesktop:true,combinedRipeBeds:2,completedTeaAndTelevision:true,replyHarvestedOriginalPlots:true,coreEvents:true,desktopModelTurns:true,speechBubblesReceived:true};
+  return {senderKey,hiddenWithAIOff:true,autonomousLunchToDesktop:true,combinedRipeBeds:2,completedTeaAndTelevision:true,replyHarvestedOriginalPlots:true,televisionInviteSpoken:true,desktopReplyWatchedOnSofa:true,coreEvents:true,desktopModelTurns:true,speechBubblesReceived:true};
 }

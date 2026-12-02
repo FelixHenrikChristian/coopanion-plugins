@@ -8,7 +8,7 @@ const activities={
   sleep:'在卧室睡了一觉',nap:'小睡了一会儿',eat:'吃了点东西',cook:'在厨房备了餐'
 };
 
-export function rememberMoment(journal,task,time,transaction,reading=null){
+export function rememberMoment(journal,task,time,transaction,detail=null){
   const kind=task.commerce?.quote.kind??(task.actionId==='type'?'desk':task.actionId);
   let text=Object.hasOwn(activities,kind)?activities[kind]:null;
   if(task.routine){
@@ -23,9 +23,9 @@ export function rememberMoment(journal,task,time,transaction,reading=null){
     const food=economyItem(transaction.lines[0]?.itemId);
     text=kind==='consume'?'在餐桌'+(food?.subcategory==='drink'?'喝了':'吃了')+goods:kind==='cook'?'用菜园的收成做了'+goods:kind==='tea'?'在灯乃庭喝了'+goods:kind==='buy'?'去便利店买了'+goods:kind==='sell'?'去便利店卖了'+goods:null;
   }
-  if(reading)text=reading.text;
+  if(detail)text=detail.text;
   if(!text)return;
-  const category=reading?.kind??(task.commerce?.quote.kind==='cook'?'recipe':task.commerce?.quote.kind==='tea'?'teahouse':kind);
+  const category=detail?.kind??(task.commerce?.quote.kind==='cook'?'recipe':task.commerce?.quote.kind==='tea'?'teahouse':kind);
   if(journal.some(row=>row.kind===category&&row.text===text&&Math.floor(row.at/HOUR)===Math.floor(time/HOUR)))return;
   if(journal.length>=350)journal.shift();
   journal.push({id:task.id,kind:category,itemId:task.itemId,at:time,text,source:task.source,routine:!!task.routine});

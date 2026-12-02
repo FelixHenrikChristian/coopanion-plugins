@@ -18,7 +18,7 @@ const cropEntry=(crop,quantity)=>({id:crop.id,category:'crop',cropId:crop.id,lab
 
 test('a new backpack is empty while the separate spendable stock starts with no mixed-unit total',()=>{
   const f=fixture();assert.deepEqual(f.life.snapshot().inventory,{items:[],kindCount:0});
-  assert.equal(f.life.export().version,6);assert.equal(Object.hasOwn(f.life.state,'inventory'),false);assert.deepEqual(f.life.export().economy.stock,{});
+  assert.equal(f.life.export().version,7);assert.equal(Object.hasOwn(f.life.state,'inventory'),false);assert.deepEqual(f.life.export().economy.stock,{});
   assert.equal(Object.hasOwn(f.life.snapshot().inventory,'total'),false);
 });
 

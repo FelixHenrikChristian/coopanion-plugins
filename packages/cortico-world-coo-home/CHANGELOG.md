@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Coo can invite you to watch TV from desktop chat on a quiet evening. Accepting sends Coo to the living-room sofa. Declining leaves the evening free.
+- Finishing a drawing at the study desk displays a postcard of the neighborhood in the hallway. The latest finished piece survives interruptions and restarts.
+
 - Chain harvests, sales, shopping, cooking and meals across real locations. The life panel shows upcoming steps. The plot detail window can send Coo to collect several ripe beds in one trip. Additional garden plans account for work Coo has already accepted.
 - Cook four dishes from all eight crops. The backpack shows the portions each recipe can make and any missing ingredients. Coo can eat at the table after cooking.
 - Pick a book from either shelf and continue from the last completed chapter. Check today's or yesterday's journal for household activities, crop yields and settled transactions.

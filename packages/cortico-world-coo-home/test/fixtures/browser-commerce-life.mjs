@@ -87,7 +87,9 @@ export async function verifyBrowserCommerce({fixture,page,root,canvas,view,paint
   assert.match(await recipes.locator('li').first().innerText(),/葱香萝卜汤[\s\S]*可做 8 份/);
   assert.match(await recipes.locator('[data-item-id=dish-eggplant]').innerText(),/还缺番茄 2 颗、茄子 1 根/);
   const stirFry=await recipes.locator('li').filter({hasText:'三色炒时蔬'}).innerText();
-  for(const crop of ['胡萝卜','卷心菜','甜椒'])assert.ok(stirFry.includes(crop));
+  for(const [id,label] of [['carrot','胡萝卜'],['cabbage','卷心菜'],['pepper','甜椒']]){
+    assert.equal(stirFry.includes(label),quantity(id)<1,`Missing ingredient list disagrees with stock for ${id}`);
+  }
   assert.match(stirFry,/还缺/);
   await root.locator('[data-testid=home-backpack-category][data-category=crop]').click();
   await shot('backpack-harvest-recipes');

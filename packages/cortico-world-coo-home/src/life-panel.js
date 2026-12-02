@@ -1,5 +1,6 @@
 import {icon} from './ui-icons.js';
 import {createGardenPanel} from './garden-panel.js';
+import {postcardTitle} from './postcards.js';
 // Paths carry host timestamps. Drawing never determines task completion.
 function routePose(route,now,fallback){
   if(!route?.length)return {position:fallback,facing:null,moving:false};
@@ -38,7 +39,7 @@ export function createLifePanel({root,scene,actor,ctx,signal,send,feedback,onCom
     const cell=document.createElement('div');cell.className='coo-need';cell.dataset.need=key;cell.innerHTML=`<span class="coo-need-icon">${icon(glyph)}</span><div><span class="coo-need-label">${label}</span><div class="coo-need-track" role="meter" aria-label="${label}" aria-valuemin="0" aria-valuemax="100"><i></i></div></div><strong></strong>`;needs.append(cell);needNodes.set(key,cell);
   }
   const garden=createGardenPanel({root,signal,onHarvest:harvestBatch,onSow:(entry,action,cropId)=>command(entry,action,cropId),onShop:button=>onCommerce('buy',{button,category:'seed'})});
-  let life=null,receivedAt=0,lastPresence=null,lastVisualKey=null,lastGardenKey=null,lastRecent=null,catalog=new Map(),selected=null,requestBusy=false,menuRevision=0;
+  let life=null,receivedAt=0,lastPresence=null,lastVisualKey=null,lastGalleryDesign,lastGardenKey=null,lastRecent=null,catalog=new Map(),selected=null,requestBusy=false,menuRevision=0;
   const plan=layer.querySelector('.coo-plan-count'),planSummary=plan.querySelector('summary'),planList=plan.querySelector('ol');
   let planLabels='',goods=new Map();
   function paintPlan(){
@@ -92,7 +93,9 @@ export function createLifePanel({root,scene,actor,ctx,signal,send,feedback,onCom
     const recent=life.recent?.at(-1),recentKey=recent?`${recent.id}:${recent.outcome}`:null;
     if(hadState&&recentKey&&recentKey!==lastRecent&&recent.outcome==='completed'){
       const entry=catalog.get(recent.itemId),action=entry?.actions.find(value=>value.id===recent.actionId);
-      feedback(entry?`${entry.label} · ${action?.label??'活动'}已完成`:'已走到目的地。');
+      const artwork=recent.itemId==='study.desk'&&recent.actionId==='draw'&&recent.at===life.postcard?.completedAt?postcardTitle(life.postcard):null;
+      if(artwork)feedback(`画好了《${artwork}》，已挂在走廊。`);
+      else feedback(entry?`${entry.label} · ${action?.label??'活动'}已完成`:'已走到目的地。');
     }
     if(hadState&&recentKey&&recentKey!==lastRecent&&recent.outcome==='cancelled'&&recent.reason)feedback(recent.reason);
     lastRecent=recentKey;
@@ -116,6 +119,8 @@ export function createLifePanel({root,scene,actor,ctx,signal,send,feedback,onCom
       const value=life.items?.[id];if(!value)continue;
       visuals[id]={power:value.on!==false,...(id==='genkan.washer'?{running:!life.paused&&!!value.active&&value.effect==='laundry'}:{})};
     }
+    const design=life.postcard?.id??null;
+    if(design!==lastGalleryDesign){scene.setGalleryPostcard?.(design);lastGalleryDesign=design;}
     const visualKey=JSON.stringify(visuals);
     if(visualKey!==lastVisualKey){scene.setFurnitureVisuals?.(visuals);lastVisualKey=visualKey;}
     if(life.garden){

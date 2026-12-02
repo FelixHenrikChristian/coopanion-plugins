@@ -315,6 +315,14 @@ function setFurnitureVisuals(snapshot){
   const result=furnitureVisuals.setFurnitureVisuals(snapshot);
   lightsDirty=true;weather.invalidate();return result;
 }
+function setGalleryPostcard(id){
+  if(disposed)return null;
+  if(id!==shell.galleryPostcard.getGalleryPostcard()){
+    shell.galleryPostcard.setGalleryPostcard(id);
+    weather.invalidate();
+  }
+  return id;
+}
 function setPlotVisuals(snapshot){
   if(disposed)return null;
   const revision=plotVisuals.getRevision(),geometry=plotVisuals.getGeometryRevision();
@@ -343,6 +351,7 @@ return Object.freeze({
   setActorPosition,setActiveBuilding(id){if(!disposed)homeView.setActiveBuilding(id);},
   getBuildingState(){return {...homeView.getBuildingState(),actorBuilding,door:shopShell.getDoorState()};},
   getNavigationData,getActionSlots,setFurnitureVisuals,getFurnitureVisuals:furnitureVisuals.getFurnitureVisuals,
+  setGalleryPostcard,getGalleryPostcard:shell.galleryPostcard.getGalleryPostcard,
   setPlotVisuals,getPlotVisuals:plotVisuals.getPlotVisuals,
   update,start,stop,resize,dispose,renderActorMask:mask.render,getActorMaskRevision:()=>actorMaskRevision,getWallRevision:()=>wallRevision,
   finishAssembly(){finishOnRequest=true;}
