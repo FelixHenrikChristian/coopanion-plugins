@@ -40,7 +40,7 @@ export async function mount(ctx){
     commerce=createCommercePanel({root,ctx,signal,feedback,onState:receiveLife});
     lifePanel=createLifePanel({root,scene,actor,ctx,signal,send:text=>stream?.send(text),feedback,onCommerce:showCommerce,onCatalog:result=>{commerce.setCatalog(result);backpack?.setCatalog(result.economy);}});
     chatPanel=createChatPanel({root,ctx,signal,feedback,onReply:(text,options)=>{void audio.speak(text,options).catch(()=>{});}});
-    backpack=createBackpackPanel({root,signal,onShop:button=>showCommerce('buy',{button}),onUse:(value,button)=>{if(showCommerce('consume',{button,itemId:value.id}))void commerce.submit();}});
+    backpack=createBackpackPanel({root,signal,onCook:(itemId,button,onDismiss)=>showCommerce('cook',{itemId,button,onDismiss}),onShop:button=>showCommerce('buy',{button}),onUse:(value,button)=>{if(showCommerce('consume',{button,itemId:value.id}))void commerce.submit();}});
     const backpackButton=document.createElement('button');backpackButton.type='button';backpackButton.className='coo-tool-button';backpackButton.dataset.testid='home-backpack';backpackButton.title='查看物品与收获背包';backpackButton.setAttribute('aria-expanded','false');backpackButton.innerHTML=`${icon('backpack')}<span>背包</span>`;
     root.querySelector('[data-testid=home-fullscreen]').before(backpackButton);
     backpackButton.addEventListener('click',()=>{commerce.close();if(backpack.open)backpack.close();else backpack.show(backpackButton);},{signal});

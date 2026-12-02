@@ -8,7 +8,7 @@ const plain=value=>value&&typeof value==='object'&&!Array.isArray(value);
 // Variants are cached per bed (at most eight) so repeated crop changes are bounded.
 // Capture after rigid batching so the soil's unique material stays independent.
 export function createPlotVisuals(beds){
-  const state=new Map(),targets=new Map(),templates=new Map();let revision=0;
+  const state=new Map(),targets=new Map(),templates=new Map();let revision=0,geometryRevision=0;
   for(const {id,cropId,object} of beds){
     state.set(id,{id,cropId,stage:'ripe',growth:1,wetness:0});
     const plants=[],soil=[],seeds=[],parts=[];
@@ -27,7 +27,7 @@ export function createPlotVisuals(beds){
     });
     const group=new THREE.Group();group.name=cropId+' selected crop';object.add(group);for(const part of parts)group.add(part);
     const variant={group,plants,parts};templates.set(cropId,variant);
-    targets.set(id,{object,variants:new Map([[cropId,variant]]),soil,seeds,key:`${cropId}:ripe:1:0`});
+    targets.set(id,{object,variants:new Map([[cropId,variant]]),soil,seeds,geometryKey:`${cropId}:ripe:1`,wetness:0});
     object.userData.plotVisual={cropId,stage:'ripe',growth:1,wetness:0};
   }
   function variantFor(target,cropId){
@@ -52,9 +52,19 @@ export function createPlotVisuals(beds){
   }
   function apply(id,s){
     const target=targets.get(id),view=appearance(s);
-    const key=[s.cropId,s.stage,view.scale,view.wetness].join(':');
-    if(key===target.key)return;
-    target.key=key;revision++;
+    const geometryKey=[s.cropId,s.stage,view.scale].join(':');
+    const wetnessChanged=view.wetness!==target.wetness;
+    if(!wetnessChanged&&geometryKey===target.geometryKey)return;
+    revision++;
+    if(wetnessChanged){
+      target.wetness=view.wetness;
+      for(const {material,color,roughness} of target.soil){
+        material.color.copy(color).multiplyScalar(1-.22*view.wetness);
+        material.roughness=roughness-.16*view.wetness;
+      }
+    }
+    if(geometryKey===target.geometryKey)return;
+    target.geometryKey=geometryKey;geometryRevision++;
     const selected=s.cropId===null?null:variantFor(target,s.cropId);
     for(const [crop,variant] of target.variants){
       const visible=crop===s.cropId&&s.stage!=='empty';variant.group.visible=visible;
@@ -77,10 +87,6 @@ export function createPlotVisuals(beds){
       // Bounds include the mature plants and their soil roots for all stages.
     }
     for(const seed of target.seeds)seed.visible=s.stage==='seeded';
-    for(const {material,color,roughness} of target.soil){
-      material.color.copy(color).multiplyScalar(1-.22*view.wetness);
-      material.roughness=roughness-.16*view.wetness;
-    }
   }
   function getPlotVisuals(){return {plots:[...state.values()].map(s=>({...s}))};}
   function setPlotVisuals(snapshot){
@@ -101,5 +107,5 @@ export function createPlotVisuals(beds){
     }
     return getPlotVisuals();
   }
-  return Object.freeze({setPlotVisuals,getPlotVisuals,getRevision:()=>revision});
+  return Object.freeze({setPlotVisuals,getPlotVisuals,getRevision:()=>revision,getGeometryRevision:()=>geometryRevision});
 }

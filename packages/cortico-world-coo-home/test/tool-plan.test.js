@@ -53,6 +53,31 @@ test('a delivered harvest invitation redeems only those original crop cycles, on
   }finally{await f.world.stop();}
 });
 
+test('returning after midnight shows yesterday’s settled purchases separately across the long DST day',async t=>{
+  const f=fixture();
+  f.world.ctx.timezone='America/New_York';
+  f.setTime(Date.UTC(2026,9,31,16));
+  await f.world.start();t.after(()=>f.world.stop());
+  await f.invoke('settings',{autonomy:false});
+  for(const quantity of [1,2]){
+    const result=await f.invoke('commerce',{kind:'buy',lines:[{itemId:'food-milk',quantity}],requestId:f.world.clock()+':journal-milk'});
+    assert.equal(result.commerce.accepted,true);
+    await done(f);
+  }
+  const before=await f.invoke('todayJournal');
+  assert.equal(before.entries.length,2);
+  assert.match(before.entries[0].text,/牛奶 2 .*花了 20 金币/);
+  assert.match(before.entries[1].text,/牛奶 1 .*花了 10 金币/);
+  f.setTime(Date.UTC(2026,10,2,4,30));
+  await f.world.tick();
+  await f.world.stop();await f.world.start();
+  const order=await f.invoke('commerce',{kind:'buy',lines:[{itemId:'food-milk',quantity:1}],requestId:f.world.clock()+':cancelled-milk'});
+  assert.equal(order.commerce.accepted,true);await f.invoke('cancel');
+  assert.deepEqual(await f.invoke('todayJournal','today'),{day:'2026-11-01',entries:[]});
+  assert.deepEqual(await f.invoke('todayJournal','yesterday'),before);
+  assert.equal(f.world.status().life.wallet.balance,70);
+});
+
 test('eight-plot plan durably accepts sixteen ordered actions, survives restart and completes exactly once',async()=>{
   const f=fixture();await f.world.start();await f.invoke('settings',{autonomy:false});
   const args=strict({operation:'gardenPlan',plotIds:Array.from({length:8},(_,i)=>`plot-${i+1}`),cropId:'spring-onion'});

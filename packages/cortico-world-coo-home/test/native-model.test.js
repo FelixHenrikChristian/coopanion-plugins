@@ -6,7 +6,8 @@ import {fileURLToPath} from 'node:url';
 import {HomeChat} from '../src/chat.js';
 
 test('chat receipt IDs never become Responses resource IDs, including saved history',async()=>{
-  const previous={id:'chat-1',userText:'Neutral saved question.',assistantText:'Neutral saved answer.',at:0,status:'done',records:[],error:null};
+  const oversized={version:2,item:{type:'reasoning',encrypted_content:'x'.repeat(100_000)},context:{}};
+  const previous={id:'chat-1',userText:'Neutral saved question.',assistantText:'Neutral saved answer.',at:0,status:'done',records:[oversized],error:null};
   let saved={version:1,revision:1,counter:1,turns:[previous],clients:[]},outbound;
   const store={async load(normalize){return normalize(structuredClone(saved));},async save(value){saved=structuredClone(value);},async flush(){}};
   const model={async run({records}){outbound=records;return{records:[],text:'Neutral reply.'};}};
@@ -14,10 +15,11 @@ test('chat receipt IDs never become Responses resource IDs, including saved hist
   await chat.send({text:'Neutral new question.',clientId:'receipt-fixture'});
   await Promise.all([...chat.pending]);
   assert.equal(chat.snapshot().job.status,'done');
-  assert.equal(outbound.length,2);
-  assert.ok(outbound.every(row=>row.item.role==='user'&&row.item.id===undefined));
-  assert.deepEqual(outbound.map(row=>row.item.content[0].text),['Neutral saved question.','Neutral new question.']);
+  assert.deepEqual(outbound.map(row=>row.item.role),['user','assistant','user']);
+  assert.ok(outbound.every(row=>row.item.id===undefined));
+  assert.deepEqual(outbound.map(row=>row.item.content[0].text),['Neutral saved question.','Neutral saved answer.','Neutral new question.']);
   assert.equal(saved.turns[0].id,'chat-1');assert.equal(saved.turns[1].id,'chat-2');
+  assert.deepEqual(saved.turns[0].records,[]);
   assert.equal(saved.clients[0].clientId,'receipt-fixture');
   await chat.stop();
 });

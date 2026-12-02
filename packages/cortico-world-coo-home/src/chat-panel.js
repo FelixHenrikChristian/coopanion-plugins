@@ -9,6 +9,9 @@ export function createChatPanel({root,ctx,signal,feedback,onReply=()=>{}}){
     <form class="coo-home-chat-form"><textarea data-testid="home-chat-input" aria-label="对家园角色说话" maxlength="2000" rows="2" placeholder="今天想一起做点什么？"></textarea><div class="coo-home-chat-actions"><span>Enter 发送 · Shift + Enter 换行</span><button type="button" data-testid="home-chat-cancel" hidden>停止回复</button><button type="submit" data-testid="home-chat-send" aria-label="发送">${icon('send')}</button></div></form><footer class="coo-home-chat-footer"><button type="button" data-testid="home-chat-journal" aria-expanded="false">今天做了什么</button><button type="button" data-testid="home-chat-clear">清空记录</button></footer>`;
   const journal=document.createElement('section');journal.hidden=true;journal.className='coo-home-journal';
   journal.setAttribute('aria-label','今日家园记录');drawer.querySelector('footer').before(journal);
+  journal.innerHTML='<header><strong></strong><div role="group" aria-label="记录日期"><button type="button" data-period="yesterday">昨天</button><button type="button" data-period="today">今天</button></div></header><div class="coo-journal-entries"></div>';
+  const journalHeading=journal.querySelector('strong'),journalEntries=journal.querySelector('.coo-journal-entries');
+  let journalPeriod='today',journalRequest=0,journalKey='';
   root.append(drawer);
   const byId=id=>drawer.querySelector(`[data-testid="${id}"]`);
   const log=byId('home-chat-log'),input=byId('home-chat-input'),send=byId('home-chat-send'),cancel=byId('home-chat-cancel'),clear=byId('home-chat-clear'),status=byId('home-chat-status'),partial=byId('home-chat-partial');
@@ -18,18 +21,30 @@ export function createChatPanel({root,ctx,signal,feedback,onReply=()=>{}}){
   byId('home-chat-close').addEventListener('click',()=>setOpen(false),{signal});
   drawer.addEventListener('keydown',event=>{if(event.key==='Escape'){setOpen(false);toggle.focus();event.stopPropagation();}},{signal});
   const journalButton=byId('home-chat-journal');
-  journalButton.addEventListener('click',async()=>{
-    journal.hidden=!journal.hidden;journalButton.setAttribute('aria-expanded',String(!journal.hidden));
-    if(journal.hidden)return;
-    journal.textContent='正在读取…';
+  async function showJournal(period,loading=true){
+    const request=++journalRequest;
+    journalPeriod=period;
+    const label=period==='today'?'今日':'昨日';
+    journal.setAttribute('aria-label',label+'家园记录');
+    for(const button of journal.querySelectorAll('[data-period]'))button.setAttribute('aria-pressed',String(button.dataset.period===period));
+    if(loading){journalHeading.textContent=label+'记录';journalEntries.textContent='正在读取…';journal.scrollTop=0;}
     try{
-      const {day,entries}=await ctx.invoke('todayJournal',[]);
-      if(signal.aborted||journal.hidden)return;
-      const heading=document.createElement('strong');heading.textContent=day+' · 今日记录';journal.replaceChildren(heading);
-      for(const entry of entries){const line=document.createElement('p');line.textContent=entry.time+'　'+entry.text;journal.append(line);}
-      if(!entries.length)journal.append(document.createTextNode('今天还没有记下生活片段。'));
-    }catch{if(!signal.aborted)journal.textContent='暂时无法读取今天的记录。';}
+      const {day,entries}=await ctx.invoke('todayJournal',[period]);
+      if(signal.aborted||journal.hidden||request!==journalRequest)return;
+      journalHeading.textContent=day;
+      const list=document.createDocumentFragment();
+      for(const entry of entries){const line=document.createElement('p');line.textContent=entry.time+'　'+entry.text;list.append(line);}
+      if(!entries.length)list.append(document.createTextNode(label+'还没有记下生活片段。'));
+      journalEntries.replaceChildren(list);
+    }catch{if(!signal.aborted&&!journal.hidden&&request===journalRequest)journalEntries.textContent='暂时无法读取记录，请再试一次。';}
+  }
+  journalButton.addEventListener('click',()=>{
+    journal.hidden=!journal.hidden;journalButton.setAttribute('aria-expanded',String(!journal.hidden));
+    if(!journal.hidden)void showJournal('today');
   },{signal});
+  for(const button of journal.querySelectorAll('[data-period]')){
+    button.addEventListener('click',()=>void showJournal(button.dataset.period),{signal});
+  }
   function paintChat(){
     const running=chat?.job?.status==='running',storageFailed=chat?.storage?.ok===false;
     send.disabled=pendingSend||running||!input.value.trim();
@@ -42,6 +57,12 @@ export function createChatPanel({root,ctx,signal,feedback,onReply=()=>{}}){
   }
   function receive(value){
     if(signal.aborted)return;
+    if(value?.life){
+      const life=value.life;
+      const key=[life.moments?.at(-1)?.id,life.garden?.events?.at(-1)?.id,life.transactions?.at(-1)?.id].join('|');
+      if(key!==journalKey&&!journal.hidden)void showJournal(journalPeriod,false);
+      journalKey=key;
+    }
     const next=value?.chat;
     if(next&&(!chat||next.revision>=chat.revision)){
       const messages=Array.isArray(next.messages)?next.messages:[];

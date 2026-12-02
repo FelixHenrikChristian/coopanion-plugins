@@ -58,6 +58,42 @@ test('a hidden growing bed wakes on time and checkpoints its ripe event exactly 
   }finally{await world.stop();}
 });
 
+test('ripe harvest button binds the displayed beds and survives duplicate clicks, replacement and restart',async t=>{
+  const f=fixture(),w=f.world;await w.start();t.after(()=>w.stop());
+  const ui=(name,...args)=>w.webUi().invoke('home',name,args);
+  const finish=async()=>{f.setTime(w.life.state.current.endsAt+1);await w.tick();};
+  const quote=()=>{const state=w.status().life;return {stamp:state.harvestStamp,plots:state.garden.plots.filter(p=>p.stage==='ripe').map(p=>({itemId:p.id,cropId:p.cropId,cycle:p.cycle}))};};
+  await ui('settings',{autonomy:false});
+  for(const itemId of ['plot-1','plot-2','plot-3']){
+    await ui('command',{itemId,actionId:'sow',cropId:'spring-onion'});await finish();
+    await ui('command',{itemId,actionId:'water'});await finish();
+  }
+  f.setTime(w.life.state.garden.plots[1].readyAt+1);await w.tick();
+  const abandoned=quote();assert.equal(abandoned.plots.length,2);
+  const reading=await ui('command',{itemId:'study.desk',actionId:'read'});
+  assert.ok((await ui('harvestBatch',abandoned)).harvestBatch.stale);
+  assert.equal(w.life.state.current.id,reading.life.current.id);
+  const shown=quote();
+  f.setTime(w.life.state.garden.plots[2].readyAt+1);await w.tick();
+  assert.equal(quote().plots.length,3);
+  f.setFailure(true);await assert.rejects(ui('harvestBatch',shown));f.setFailure(false);
+  assert.equal(w.life.state.current?.actionId,'read');
+  const [first,retry]=await Promise.all([ui('harvestBatch',shown),ui('harvestBatch',shown)]);
+  assert.equal(first.harvestBatch.taskIds.length,2);assert.ok(retry.harvestBatch.duplicate);
+  assert.deepEqual(w.life.state.queue.map(t=>t.itemId),['plot-2']);
+  await finish();assert.equal(w.life.state.garden.plots[0].harvests,1);
+  const tv=(await ui('command',{itemId:'living.tv',actionId:'tv'})).life.current.id;
+  await w.stop();await w.start();
+  assert.ok((await ui('harvestBatch',shown)).harvestBatch.duplicate);
+  assert.equal(w.life.state.current.id,tv);assert.equal(w.life.state.queue.length,0);
+  await ui('command',{itemId:'plot-2',actionId:'harvest'});
+  const last=quote();assert.equal(last.plots.length,2);await finish();
+  const next=(await ui('harvestBatch',last)).harvestBatch;
+  assert.equal(next.taskIds.length,1);assert.equal(w.life.state.current.itemId,'plot-3');await finish();
+  assert.deepEqual(w.life.state.garden.plots.slice(0,3).map(p=>p.harvests),[1,1,1]);
+  assert.equal(w.life.state.economy.stock['spring-onion'],36);
+});
+
 test('home declares its limited tool and garden reports without changing persona prompts',()=>{
   assert.equal(definition.id,'coo-home');assert.equal(definition.describe.tools[0].name,'coo_home');assert.equal(definition.describe.events[0].type,'coo-home.garden');
   assert.equal(definition.defaults().enabled,false);assert.equal(definition.defaults().aiEnabled,false);

@@ -9,7 +9,32 @@ const initial=()=>({version:1,revision:0,counter:0,turns:[],clients:[]});
 // accepts an omitted ID; sending "home-user-*" fails OpenAI's msg_* validation.
 // History is reconstructed here too, so existing saves need no destructive reset.
 const userRecord=turn=>({version:2,item:{type:'message',role:'user',status:'completed',content:[{type:'input_text',text:turn.userText}]},context:{ts:new Date(turn.at).toISOString()}});
+const assistantRecord=turn=>({version:2,item:{type:'message',role:'assistant',status:'completed',content:[{type:'output_text',text:turn.assistantText,annotations:[]}]},context:{ts:new Date(turn.at).toISOString()}});
 const boundedText=(value,max)=>typeof value==='string'&&value.length<=max;
+
+// Only compact finished history. During a turn the provider sees the complete
+// tool results, including the full catalog and the state after every action.
+function archiveRecords(records){
+  const compact=records.map(record=>{
+    const {item}=record;
+    if(item.type!=='function_call_output'||typeof item.output!=='string'||item.output.length<2048)return record;
+    let result;
+    try{result=JSON.parse(item.output);}catch{return record;}
+    if(!plain(result)||result.ok!==true)return record;
+    let receipt;
+    if(plain(result.life)){
+      const {life,...outcome}=result;
+      receipt={...outcome,archivedAt:life.now};
+    }else if(Array.isArray(result.items)&&Array.isArray(result.crops)&&result.economy){
+      receipt={ok:true,catalogItems:result.items.length};
+    }else return record;
+    return {...record,item:{...item,output:JSON.stringify(receipt)}};
+  });
+  // A provider can return large reasoning or annotation records too. Drop the
+  // whole chain in that case so that no orphaned tool calls reach the adapter.
+  // The readable exchange remains in userText and assistantText.
+  return compact.length<=100&&Buffer.byteLength(JSON.stringify(compact))<=16*1024?copy(compact):[];
+}
 export function normalizeChat(raw){
   if(plain(raw)&&Number.isInteger(raw.version)&&raw.version>1)throw safeError('HOME_SAVE_UNSUPPORTED','家园聊天来自较新的插件版本，原文件已保留，请使用新版插件。');
   if(!plain(raw)||raw.version!==1||!Number.isSafeInteger(raw.counter)||raw.counter<0||!Array.isArray(raw.turns)||raw.turns.length>40||!Array.isArray(raw.clients)||raw.clients.length>160)throw Error('Invalid home conversation save');
@@ -24,7 +49,7 @@ export function normalizeChat(raw){
       return{version:2,item:copy(row.item),context};
     });
     if(JSON.stringify(records).length>180_000)throw Error('Home conversation turn too large');
-    return{id:turn.id,userText:turn.userText,assistantText:turn.assistantText??'',at:turn.at,status:turn.status==='running'?'cancelled':turn.status,records,error:turn.status==='running'?'上次请求在家园关闭前未结束，未自动重放任何操作。':boundedText(turn.error,240)?turn.error:null};
+    return{id:turn.id,userText:turn.userText,assistantText:turn.assistantText??'',at:turn.at,status:turn.status==='running'?'cancelled':turn.status,records:archiveRecords(records),error:turn.status==='running'?'上次请求在家园关闭前未结束，未自动重放任何操作。':boundedText(turn.error,240)?turn.error:null};
   });
   const clients=raw.clients.map(entry=>{if(!plain(entry)||!boundedText(entry.clientId,96)||!/^chat-\d+$/.test(entry.id)||!STATUSES.includes(entry.status))throw Error('Invalid chat receipt');return{clientId:entry.clientId,id:entry.id,status:entry.status==='running'?'cancelled':entry.status};});
   return{version:1,revision:Math.max(0,Math.floor(raw.revision??0)),counter:raw.counter,turns,clients};
@@ -79,13 +104,14 @@ export class HomeChat{
       const turn=this.state.turns.find(row=>row.id===active.id),history=[];let length=0;
       for(const previous of this.state.turns.slice(0,-1).reverse()){
         if(previous.status!=='done')continue;
-        const batch=[userRecord(previous),...previous.records],size=JSON.stringify(batch).length;if(length+size>60_000)break;history.unshift(...copy(batch));length+=size;
+        const batch=[userRecord(previous),...previous.records];
+        if(previous.assistantText&&!previous.records.some(row=>row.item.type==='message'&&row.item.role==='assistant'))batch.push(assistantRecord(previous));
+        const size=JSON.stringify(batch).length;if(length+size>60_000)break;history.unshift(...copy(batch));length+=size;
       }
       const result=await this.model.run({records:[...history,userRecord(turn)],system:this.system(),tools:this.tools(active),signal:active.controller.signal,sessionId:`coo-home/${active.id}`,
-        onText:text=>{if(valid()){active.partialText=String(text).slice(0,16000);if(!this.streamTimer)this.streamTimer=setTimeout(()=>{this.streamTimer=null;if(valid())this.onChange();},80);}},
-        onRecords:records=>update(current=>{current.records=copy(records);})
+        onText:text=>{if(valid()){active.partialText=String(text).slice(0,16000);if(!this.streamTimer)this.streamTimer=setTimeout(()=>{this.streamTimer=null;if(valid())this.onChange();},80);}}
       });
-      await update(current=>{current.records=copy(result.records);current.assistantText=String(result.text).slice(0,16000);current.status='done';this.receipt(current.id,'done');});
+      await update(current=>{current.records=archiveRecords(result.records);current.assistantText=String(result.text).slice(0,16000);current.status='done';this.receipt(current.id,'done');});
     }catch(error){
       if(this.active===active){
         try{await this.mutate(()=>{const turn=this.state.turns.find(row=>row.id===active.id);if(!turn)return;turn.status=active.controller.signal.aborted||error.code==='HOME_CANCELLED'?'cancelled':'error';turn.error=error.code?.startsWith('HOME_')?error.message:'本次回复未完成，请稍后重试。';this.receipt(turn.id,turn.status);});}catch{}

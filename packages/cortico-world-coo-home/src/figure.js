@@ -16,7 +16,7 @@ export function actorFrameAnchor(layout,{alignment='feet',mirrored=false}={}){
 export function createFigureLayer({root,scene,signal,onStatus=()=>{},onSound=()=>{}}){
   let active=null,pending=null,generation=0,disposed=false,frameCount=0;
   let placement={position:[.95,.327,9.25],height:1.25,word:'stand',facing:1,worldFacing:null,alignment:'feet'};
-  let requestedKey=null,lastTick=0,lastMask=0,maskBusy=false,maskSerial=0;
+  let requestedKey=null,lastTick=0,lastMask=0,maskBusy=false,maskSerial=0,maskCaptures=0;
   const layer=document.createElement('div');layer.className='coo-home-figure-layer';root.append(layer);
   const cancel=()=>dispose();signal?.addEventListener('abort',cancel,{once:true});
   function post(instance,message){instance?.frame.contentWindow?.postMessage(message,'*');}
@@ -130,6 +130,12 @@ export function createFigureLayer({root,scene,signal,onStatus=()=>{},onSound=()=
   function update(stamp){
     if(disposed||signal?.aborted)return;
     const i=active;if(!i)return;
+    const walls=scene.getWallRevision?.();
+    if(walls!==i.walls){
+      // A roof can instantly cover the whole actor. Never present a mask from
+      // the previous wall configuration, including an outstanding GPU read.
+      i.walls=walls;i.maskReady=false;maskSerial++;lastMask=0;
+    }
     const projected=scene.projectBillboard(placement.position,placement.height);
     if(!projected)return;
     const {foot,pixelHeight}=projected;
@@ -150,11 +156,17 @@ export function createFigureLayer({root,scene,signal,onStatus=()=>{},onSound=()=
       applyPose(i);post(i,{t:'tick',dt,draw:foot.visible});i.waiting=true;
     }
     if(foot.visible&&!maskBusy&&stamp-lastMask>=80){
-      lastMask=stamp;maskBusy=true;const serial=maskSerial;
+      lastMask=stamp;
+      // Rain, lighting and a blinking character do not change opaque scene depth.
+      // A different frame anchor changes the mask rectangle even at the same seat.
+      const revision=scene.getActorMaskRevision?.();
+      const key=revision===undefined?null:[revision,x,y,width,height,...placement.position,placement.height].join('|');
+      if(key!==null&&i.maskReady&&key===i.maskKey)return;
+      maskBusy=true;maskCaptures++;const serial=maskSerial;
       Promise.resolve(scene.renderActorMask({rect:{x,y,width,height},worldPoint:placement.position,worldHeight:placement.height,facing:'camera'})).then(mask=>{
         if(!mask||disposed||serial!==maskSerial||i!==active)return;
         i.host.style.maskImage=`url("${mask.url}")`;i.host.style.webkitMaskImage=`url("${mask.url}")`;
-        i.maskReady=true;
+        i.maskReady=true;i.maskKey=key;
       }).catch(()=>{if(!disposed&&i===active){i.maskReady=false;onStatus('角色遮挡暂不可用；正在保留场景显示。');}})
         .finally(()=>{maskBusy=false;});
     }
@@ -176,5 +188,5 @@ export function createFigureLayer({root,scene,signal,onStatus=()=>{},onSound=()=
     remove(pending);remove(active);pending=null;active=null;layer.remove();
   }
   return {setAppearance,setPlacement,update,dispose,talk(){if(!disposed&&active?.ready)post(active,{t:'talk'});},getCapabilities:()=>({words:[...(active?.words??[])],walk:!!active?.descriptor.can?.walk&&!active?.walkUnsupported}),getState:()=>({ready:!!active?.ready,loading:!!pending,
-    maskReady:!!active?.maskReady,frames:frameCount,generation,word:active?.word??null,placement:structuredClone(placement),disposed})};
+    maskReady:!!active?.maskReady,maskWallRevision:active?.walls,maskCaptures,frames:frameCount,generation,word:active?.word??null,placement:structuredClone(placement),disposed})};
 }

@@ -33,6 +33,40 @@ test('chat acknowledgements are durable, duplicate client IDs do not rerun, and 
   await f.invoke('chatSend',{text:'Hello fixture',clientId:'fixture-1'});assert.equal(f.calls(),1);await f.world.stop();
 });
 
+test('a follow-up remembers the conversation and the action receipt after a large garden and furniture query',async()=>{
+  let rawRecords,nextInput;
+  const f=fixture({run:async({records,tools})=>{
+    if(rawRecords){nextInput=records;return{text:'Neutral follow-up.',records:[]};}
+    rawRecords=[];
+    for(const args of [{operation:'catalog'},{operation:'status'},{operation:'command',itemId:'living.tv',actionId:'tv'}]){
+      const call_id='call_'+args.operation;
+      const {text:output}=await tools[0].handler(args,{role:'worlds.coo-home',callId:call_id});
+      rawRecords.push({version:2,item:{type:'function_call',name:'coo_home',call_id,arguments:JSON.stringify(args)},context:{}},
+        {version:2,item:{type:'function_call_output',call_id,output},context:{}});
+    }
+    rawRecords.push({version:2,item:{type:'message',role:'assistant',content:[{type:'output_text',text:'Neutral TV acknowledgement.'}]},context:{}});
+    return {text:'Neutral TV acknowledgement.',records:rawRecords};
+  }});
+  await f.world.start();
+  for(let i=0;i<168;i++){f.setTime(f.now()+3600000);f.world.life.advance(f.now(),{visible:false,withSnapshot:false});}
+  await f.invoke('chatSend',{text:'Neutral request for television.',clientId:'neutral-large-turn'});
+  await Promise.all([...f.world.chat.pending]);
+  assert.ok(JSON.stringify(rawRecords).length>60000);
+  const first=f.chatStorage.read();assert.ok(Buffer.byteLength(JSON.stringify(first))<8000);
+  await f.world.stop();
+  // An older, valid save still contains every large tool result. Reopen it
+  // normally and keep its dialogue, action receipt and client ID.
+  first.turns[0].records=rawRecords;await f.chatStorage.save(first);await f.world.start();
+  const duplicate=await f.invoke('chatSend',{text:'repeat',clientId:'neutral-large-turn'});assert.equal(duplicate.jobId,'chat-1');
+  await f.invoke('chatSend',{text:'What was the last request?',clientId:'neutral-followup'});
+  await Promise.all([...f.world.chat.pending]);assert.equal(f.world.chat.snapshot().job.status,'done');
+  const dialogue=nextInput.filter(row=>row.item.type==='message').map(row=>row.item.content[0].text);
+  assert.deepEqual(dialogue,['Neutral request for television.','Neutral TV acknowledgement.','What was the last request?']);
+  assert.match(JSON.parse(nextInput.find(row=>row.item.type==='function_call_output'&&row.item.call_id==='call_command').item.output).taskId,/^task-/);
+  assert.ok(Buffer.byteLength(JSON.stringify(nextInput))<8000);
+  await f.world.stop();
+});
+
 test('stop waits for the in-flight chat abort and closes the model resource',async()=>{
   const entered=deferred();let aborted=false;
   const f=fixture({run:async({signal})=>{entered.resolve();await new Promise(resolve=>signal.addEventListener('abort',()=>{aborted=true;setTimeout(resolve,15);},{once:true}));return{text:'late reply',records:[]};}});
@@ -164,6 +198,83 @@ test('a paused host receives one pending summary across two batches',async()=>{
     events.push({id:'harvest-'+cropId,at:now,kind:'harvest',cropId});await brain.report();now+=16*60000;
   }
   assert.deepEqual([...queue],[2]);assert.match(stored.get(2).text,/胡萝卜/);assert.match(stored.get(2).text,/番茄/);await brain.stop();
+});
+
+test('a queued garden and life report survives replacement, disconnection and restart',async()=>{
+  let now=Date.UTC(2026,0,2,12),fail=false;
+  const store=memory(),events=[],moments=[],archive=[],queue=new Set();
+  const host={
+    store:{range:async({senderKey})=>archive.filter(row=>row.senderKey===senderKey),get:async cursor=>archive[cursor-1]},
+    withdrawPending:async cursor=>queue.delete(cursor),
+    pushEvent:async event=>{
+      if(fail)throw Error('Host disconnected');
+      const row={...event,cursor:archive.length+1};archive.push(row);queue.add(row.cursor);return row;
+    }
+  };
+  const options={clock:()=>now,timezone:'UTC',store,host,context:()=>({garden:{events},moments})};
+  let brain=new HomeBrain(options);await brain.start();
+  moments.push({id:'task-1',kind:'teahouse',at:now,text:'在灯乃庭喝了焙茶'},{id:'task-2',kind:'tv',at:now,text:'在客厅看了电视'});
+  events.push({id:'harvest-1',kind:'harvest',at:now,cropId:'tomato'});
+  await brain.report();assert.match(archive[0].text,/焙茶/);
+  now+=16*60000;events.push({id:'harvest-2',kind:'harvest',at:now,cropId:'carrot'});
+  fail=true;await assert.rejects(brain.report(),/disconnected/);await brain.stop();
+  fail=false;brain=new HomeBrain(options);await brain.start(events);await brain.report();
+  assert.deepEqual([...queue],[2]);
+  for(const fact of ['番茄','胡萝卜','焙茶','电视'])assert.equal(archive[1].text.split(fact).length-1,1,fact);
+  await brain.stop();
+});
+
+test('retry after quiet hours counts the actual delivery day and keeps new crops out of expired acknowledgements',async()=>{
+  for(const absentDays of [1,3]){
+    let now=Date.UTC(2026,0,2,21,55),connected=false;
+    const store=memory(),events=[],sent=[];
+    const options={store,clock:()=>now,timezone:'UTC',context:()=>({garden:{events}}),
+      host:{pushEvent:async e=>{if(!connected)throw Error('Host disconnected');sent.push(e);}}};
+    let brain=new HomeBrain(options);await brain.start();await brain.settings({dailyReports:1});
+    events.push({id:'harvest-old',kind:'harvest',at:now,cropId:'daikon'});
+    await assert.rejects(brain.report(),/disconnected/);await brain.stop();
+    now=Date.UTC(2026,0,2+absentDays,7,58);
+    events.push({id:'harvest-new',kind:'harvest',at:now,cropId:'tomato'});
+    connected=true;brain=new HomeBrain(options);await brain.start(events);
+    await brain.report();assert.equal(sent.length,0);
+    now+=2*60000;await brain.report();now+=15000;await brain.report();
+    assert.equal(sent.length,1);assert.match(sent[0].text,/番茄已采收/);
+    if(absentDays===3)assert.doesNotMatch(sent[0].text,/白萝卜/);
+    now+=16*60000;events.push({id:'harvest-later',kind:'harvest',at:now,cropId:'carrot'});
+    await brain.report();assert.equal(sent.length,1);assert.equal(brain.state.usage.reports,1);
+    await brain.stop();
+  }
+});
+
+test('reconciling an archived evening report does not use the next day’s conversation',async()=>{
+  let now=Date.UTC(2026,0,2,20),failSave=false;
+  const base=memory(),archive=[],moments=[];
+  const store={...base,save:async value=>{if(failSave&&!value.outbox)throw Error('Save interrupted');await base.save(value);}};
+  const host={store:{range:async({senderKey})=>archive.filter(e=>e.senderKey===senderKey)},pushEvent:async e=>{archive.push(e);return{cursor:archive.length};}};
+  const options={store,host,clock:()=>now,timezone:'UTC',context:()=>({moments})};
+  let brain=new HomeBrain(options);await brain.start();
+  moments.push({id:'task-1',kind:'teahouse',at:now,text:'在灯乃庭喝了煎茶'});
+  failSave=true;await assert.rejects(brain.report());await brain.stop();
+  now+=15*3600000;failSave=false;brain=new HomeBrain(options);await brain.start();
+  moments.push({id:'task-2',kind:'tv',at:now,text:'在客厅看了电视'},{id:'task-3',kind:'draw',at:now,text:'画了一会儿画'});
+  await brain.report();await brain.report();
+  assert.equal(archive.length,2);assert.match(archive[1].text,/电视/);assert.doesNotMatch(archive[1].text,/煎茶/);
+  await brain.stop();
+});
+
+test('turning off desktop reports withdraws queued and in-flight reminders',async()=>{
+  let now=Date.UTC(2026,0,2,14),gate=null;
+  const events=[],queue=new Set(),entered=deferred();
+  const host={pushEvent:async()=>{if(gate){entered.resolve();await gate.promise;}queue.add(1);return{cursor:1};},withdrawPending:async cursor=>queue.delete(cursor)};
+  const brain=new HomeBrain({host,store:memory(),clock:()=>now,timezone:'UTC',context:()=>({garden:{events}})});
+  await brain.start();events.push({id:'a',kind:'harvest',at:now,cropId:'carrot'});await brain.report();
+  await brain.settings({desktopReports:false});assert.equal(queue.size,0);
+  now+=20*60000;await brain.settings({desktopReports:true});
+  events.push({id:'b',kind:'harvest',at:now,cropId:'tomato'});
+  gate=deferred();const delivery=brain.report();
+  await entered.promise;
+  await brain.settings({desktopReports:false});gate.resolve();await delivery;
+  assert.equal(queue.size,0);assert.equal(brain.state.harvestOffer,null);await brain.stop();
 });
 
 test('future chat and brain versions block writes and preserve all original files',async t=>{

@@ -17,6 +17,7 @@ export const ECONOMY_CATALOG=Object.freeze([
   ...CROP_CATALOG.map(crop=>({id:`seed-${crop.id}`,category:'seed',subcategory:'seed',cropId:crop.id,label:`${crop.label}种子包`,unit:'包',buyPrice:crop.seedPrice,free:crop.seedPrice===0,usable:false,plotsPerPack:1})),
   dish('cucumber','盐渍黄瓜','kitchen.prepCart',25_000,{cucumber:1},{hunger:15,comfort:10}),
   dish('daikon','葱香萝卜汤','kitchen.stove',40_000,{daikon:1,'spring-onion':1},{hunger:32,comfort:15}),
+  dish('stir-fry','三色炒时蔬','kitchen.stove',45_000,{carrot:1,cabbage:1,pepper:1},{hunger:38,comfort:15}),
   dish('eggplant','番茄炖茄子','kitchen.stove',55_000,{tomato:2,eggplant:1},{hunger:45,comfort:18}),
   food('riceball','海苔饭团','meal',12,'个',{hunger:25,comfort:4},28_000),
   food('bento','日式便当','meal',28,'份',{hunger:50,comfort:10},40_000),
@@ -108,10 +109,11 @@ export function reservations(tasks){
   }
   return{coins,stock};
 }
-export function assertResources(economy,tasks){
+export function assertResources(economy,tasks,plots=[]){
   // Forecast in execution order: a queued sale can fund a later purchase, and
   // bought seeds can supply later sowing. Actual settlement validates again.
   let balance=economy.balance;const stock={...economy.stock};
+  const ripe=new Map(plots.filter(p=>p.stage==='ripe').map(p=>[p.id,p]));
   const use=(id,count)=>{if((stock[id]??0)<count)throw commerceError(`${ITEMS.get(id)?.label??'物品'}数量不足，请先购买或减少数量。`);stock[id]-=count;};
   for(const task of tasks.filter(Boolean)){
     const quote=task.commerce?.quote;
@@ -123,6 +125,16 @@ export function assertResources(economy,tasks){
       }
       if(quote.kind==='sell')balance+=quote.total;
       if(!integer(balance))throw commerceError('金币余额超出限制，请减少数量。');
+    }
+    if(task.actionId==='采收'||task.actionId==='harvest'){
+      const plot=ripe.get(task.itemId);
+      const expected=task.expectedGardenCycle??task.gardenCycle;
+      if(plot&&(expected==null||plot.cycle===expected)&&(!task.harvestCropId||plot.cropId===task.harvestCropId)){
+        const crop=CROP_CATALOG.find(c=>c.id===plot.cropId);
+        stock[crop.id]=(stock[crop.id]??0)+crop.yieldCount;
+        if(!integer(stock[crop.id]))throw commerceError('这次采收会超过背包容量。');
+        ripe.delete(plot.id);
+      }
     }
     if(task.seedItemId&&!task.legacySeedExempt)use(task.seedItemId,1);
   }
@@ -163,7 +175,7 @@ export function settleCommerce(economy,task,time){
   return ['tea','consume'].includes(quote.kind)?clone(ITEMS.get(quote.lines[0].itemId).gains):{};
 }
 
-export function normalizeEconomy(raw,tasks,offset=0){
+export function normalizeEconomy(raw,tasks,offset=0,plots=[]){
   if(!plain(raw)||raw.version!==1||!integer(raw.balance)||!plain(raw.stock)||!Array.isArray(raw.requests)||raw.requests.length>MAX_RECEIPTS||!Array.isArray(raw.transactions)||raw.transactions.length>MAX_TRANSACTIONS)throw Error('Invalid economy save.');
   const stock={};for(const [id,count] of Object.entries(raw.stock)){const item=ITEMS.get(id);if(!item||item.category==='tea'||item.free||!integer(count)||count===0)throw Error('Invalid inventory quantity.');stock[id]=count;}
   const ids=new Set(),taskIds=new Set();
@@ -187,5 +199,5 @@ export function normalizeEconomy(raw,tasks,offset=0){
     if(lines.reduce((sum,line)=>sum+line.quantity*line.unitPrice,0)!==row.total||row.coinDelta!==(row.kind==='sell'?row.total:['buy','tea'].includes(row.kind)?-row.total:0))throw Error('Invalid historical transaction amount.');
     return{id:row.id,taskId:row.taskId,kind:row.kind,at:row.at+offset,coinDelta:row.coinDelta,total:row.total,lines,balance:row.balance};
   });
-  const result={version:1,balance:raw.balance,stock,requests,transactions};try{assertResources(result,tasks);}catch{throw Error('Invalid saved resource reservations.');}return result;
+  const result={version:1,balance:raw.balance,stock,requests,transactions};try{assertResources(result,tasks,plots);}catch{throw Error('Invalid saved resource reservations.');}return result;
 }

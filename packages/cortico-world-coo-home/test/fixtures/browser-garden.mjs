@@ -59,5 +59,18 @@ export async function verifyBrowserGarden({fixture,page,root,canvas,view,painted
   for(const k of ['geometries','textures','programs'])assert.equal(resources.before[k],resources.after[k],`Crop switching leaks ${k}`);
   await fixture.invoke('resume');await page.keyboard.press('Escape');
   assert.equal(await root.locator('.coo-home-menu').isVisible(),false);
-  return{initialEmpty:true,allEightChoices:true,minutesShown:true,cancelDoesNotSow:true,transportFailureSafe:true,objectAnchored:true,choices:['carrot','pepper'],detailsModal:true,manualInterrupt:true,fixedYield:true,stages:['empty','seeded','seedling','growing','ripe'],cycles:12,resources:resources.after};
+  await fixture.invoke('command',[{itemId:'plot-2',actionId:'sow',cropId:'spring-onion'}]);await finish();
+  await fixture.invoke('command',[{itemId:'plot-2',actionId:'water'}]);await finish();
+  await sync(await fixture.advanceTo(fixture.snapshot().life.garden.plots[1].readyAt+10));
+  await select();await action('inspect').click();
+  const batch=root.getByTestId('home-harvest-batch');
+  await batch.waitFor({state:'visible'});assert.match(await batch.textContent(),/采收这 2 畦/);
+  assert.match(await root.getByTestId('home-plot-details').innerText(),/第 1、2 畦/);
+  assert.equal(fixture.snapshot().life.current,null);
+  await batch.click();
+  await page.waitForFunction(()=>window.__homeHarness.panel.getLifeState()?.current?.itemId==='plot-1');
+  assert.deepEqual(fixture.snapshot().life.queue.map(t=>t.itemId),['plot-2']);
+  await finish();await finish();
+  assert.equal(plot().harvestedByCrop.pepper,10);assert.equal(fixture.snapshot().life.garden.plots[1].harvestedByCrop['spring-onion'],12);
+  return{batchHarvest:true,initialEmpty:true,allEightChoices:true,minutesShown:true,cancelDoesNotSow:true,transportFailureSafe:true,objectAnchored:true,choices:['carrot','pepper'],detailsModal:true,manualInterrupt:true,fixedYield:true,stages:['empty','seeded','seedling','growing','ripe'],cycles:12,resources:resources.after};
 }

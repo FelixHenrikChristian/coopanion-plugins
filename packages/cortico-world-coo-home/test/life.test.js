@@ -82,6 +82,24 @@ test('a reading bookmark advances one finished chapter, survives a restart and r
   assert.equal(migrated.export().version,6);
 });
 
+test('queued planting extends an existing plan to the other empty beds without sowing or watering twice',()=>{
+  const f=fixture();f.life.settings({autonomy:false});
+  const plotIds=Array.from({length:8},(_,i)=>'plot-'+(i+1));
+  const first=f.life.gardenPlan({plotIds:['plot-1'],cropId:'spring-onion'});
+  const rest=f.life.gardenPlan({plotIds,cropId:'spring-onion',enqueue:true});
+  assert.equal(rest.taskIds.length,14);
+  assert.deepEqual(rest.skipped,[{itemId:'plot-1',cropId:'spring-onion',reason:'already-planned'}]);
+  const another=f.life.gardenPlan({plotIds:['plot-1'],cropId:'carrot',enqueue:true});
+  assert.equal(another.outcome,'no-op');assert.equal(another.skipped[0].cropId,'spring-onion');
+  assert.ok(f.life.state.garden.plots.every(plot=>plot.stage==='empty'));
+  const restored=new HomeLife({layout,state:f.life.export(),clock:f.now,timezone:'UTC'});
+  while(restored.state.current){f.set(restored.state.current.endsAt+1);restored.advance();}
+  const state=restored.snapshot();
+  assert.deepEqual(state.plans.map(p=>[p.id,p.status,p.completed]),[[first.planId,'completed',2],[rest.planId,'completed',14]]);
+  assert.ok(state.garden.plots.every(plot=>plot.stage==='seedling'&&plot.cycle===1));
+  assert.ok(state.garden.plots.every(plot=>state.items[plot.id].uses===2));
+});
+
 test('manual tasks supersede autonomy and queued manual work preserves order',()=>{
   const f=fixture();f.add(20_000);f.life.advance();assert.equal(f.life.state.current.source,'autonomous');const automatic=f.life.state.current.id;
   const first=f.life.command({itemId:'living.sofa',actionId:'sit'}).current;

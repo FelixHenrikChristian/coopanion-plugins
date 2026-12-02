@@ -105,7 +105,7 @@ for(const {g} of stages){
     scene.add(light);
   }
 }
-let lightsDirty=true;
+let lightsDirty=true,actorMaskRevision=0,wallRevision=0;
 function syncFixtureLights(){
   for(const {light,socket,power} of fixtureLights){
     socket.getWorldPosition(light.position);
@@ -143,12 +143,12 @@ function fittedDistance(aspect) {
 const weather=makeWeather(scene,renderer,camera,roadStage);
 let finishOnRequest=false,hover=null;
 const homeView=createHomeView({camera,controls,shell,commercialShells:[shopShell,teaShell],button,onView,reducedMotion,signal,items:registry.items(),finishAssembly(){finishOnRequest=true;},onChange(mode){
-  lightsDirty=true;renderer.shadowMap.needsUpdate=true;weather.setHomeOpen(mode!=='exterior');weather.invalidate();hover?.invalidate();
+  actorMaskRevision++;wallRevision++;lightsDirty=true;renderer.shadowMap.needsUpdate=true;weather.setHomeOpen(mode!=='exterior');weather.invalidate();hover?.invalidate();
 }});
 const follow=createCameraFollow({camera,controls,onChange:()=>weather.invalidate()});
 const catalog=registry.connect(canvas,camera,scene,homeView,{onItem(item){if(item.room!=='garden')homeView.setActiveBuilding(item.building??'home');onItem(item);},signal});
 hover=createInteractionHover({canvas,camera,getObject:catalog.getObject,pickSurface,getViewport:()=>viewport,signal});
-const onControlChange=()=>{weather.invalidate();hover.invalidate();};
+const onControlChange=()=>{actorMaskRevision++;weather.invalidate();hover.invalidate();};
 controls.addEventListener('change',onControlChange);
 const onControlStart=()=>canvas.classList.add('moving');
 controls.addEventListener('start',onControlStart);
@@ -158,7 +158,7 @@ let previousFit=0;
 function resize(){
   if(disposed)return;
   const rect=container.getBoundingClientRect(),w=rect.width,h=rect.height;
-  viewport.width=w;viewport.height=h;
+  actorMaskRevision++;viewport.width=w;viewport.height=h;
   if(w<=0||h<=0)return;
   renderer.setPixelRatio(Math.min(ownerWindow.devicePixelRatio||1,1.75));
   renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();
@@ -188,7 +188,7 @@ const maxDuration=Math.max(...stages.map(s=>s.start*1.43+s.duration))+.1;
 let began=0, ready=false, lastShadow=-1, animatingPrev=true;
 let weatherTime=0, frameCount=0, lastFrame=0;
 function assembly(time){
-  lightsDirty=true;
+  actorMaskRevision++;lightsDirty=true;
   for(const s of stages){
     const t=THREE.MathUtils.clamp((time-s.start*1.43)/s.duration,0,1);
     const ease=1-Math.pow(1-t,3.15);
@@ -219,7 +219,7 @@ function update(stamp=ownerWindow.performance.now()){
   animatingPrev=animating;
   const dt=lastFrame?Math.min((stamp-lastFrame)/1000,.05):0;
   lastFrame=stamp;weatherTime+=dt;
-  if(shopShell.updateDoor(dt)){renderer.shadowMap.needsUpdate=true;weather.invalidate();hover.invalidate();}
+  if(shopShell.updateDoor(dt)){actorMaskRevision++;renderer.shadowMap.needsUpdate=true;weather.invalidate();hover.invalidate();}
   furnitureVisuals.update(weatherTime,isReduced);
   controls.update();homeView.update();hover.update(stamp);
   if(lightsDirty)syncFixtureLights();
@@ -317,8 +317,10 @@ function setFurnitureVisuals(snapshot){
 }
 function setPlotVisuals(snapshot){
   if(disposed)return null;
-  const revision=plotVisuals.getRevision(),result=plotVisuals.setPlotVisuals(snapshot);
-  if(revision!==plotVisuals.getRevision()){renderer.shadowMap.needsUpdate=true;weather.invalidate();hover.refresh();}
+  const revision=plotVisuals.getRevision(),geometry=plotVisuals.getGeometryRevision();
+  const result=plotVisuals.setPlotVisuals(snapshot);
+  if(geometry!==plotVisuals.getGeometryRevision()){actorMaskRevision++;renderer.shadowMap.needsUpdate=true;hover.refresh();}
+  if(revision!==plotVisuals.getRevision())weather.invalidate();
   return result;
 }
 function dispose(){
@@ -342,7 +344,7 @@ return Object.freeze({
   getBuildingState(){return {...homeView.getBuildingState(),actorBuilding,door:shopShell.getDoorState()};},
   getNavigationData,getActionSlots,setFurnitureVisuals,getFurnitureVisuals:furnitureVisuals.getFurnitureVisuals,
   setPlotVisuals,getPlotVisuals:plotVisuals.getPlotVisuals,
-  update,start,stop,resize,dispose,renderActorMask:mask.render,
+  update,start,stop,resize,dispose,renderActorMask:mask.render,getActorMaskRevision:()=>actorMaskRevision,getWallRevision:()=>wallRevision,
   finishAssembly(){finishOnRequest=true;}
 });
 

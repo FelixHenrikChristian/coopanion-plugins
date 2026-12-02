@@ -28,7 +28,7 @@ export function interactionPlacement({x,y,width,height,count,details=false}){
 export function createLifePanel({root,scene,actor,ctx,signal,send,feedback,onCommerce=()=>{},onCatalog=()=>{}}){
   const layer=document.createElement('div');layer.className='coo-home-life';
   layer.innerHTML=`<div class="coo-home-menu" role="group" aria-label="物件交互选项" hidden><svg class="coo-home-menu-link" aria-hidden="true"><line x1="0" y1="0" x2="0" y2="0"/></svg><span class="coo-home-menu-anchor" aria-hidden="true"></span><div class="coo-home-menu-head"><strong></strong><button type="button" data-testid="home-menu-close" aria-label="关闭动作菜单">${icon('close')}</button></div><div class="coo-home-actions"></div></div>
-    <section class="coo-home-controls" aria-label="家园生活状态"><div class="coo-life-heading"><div class="coo-life-emblem">${icon('home')}</div><div><span class="coo-eyebrow">此刻的生活</span><div class="coo-home-activity" data-testid="home-activity" role="status">正在读取进度…</div></div><button type="button" class="coo-icon-button" data-testid="home-cancel" aria-label="取消当前任务与计划" title="取消当前任务与计划" disabled>${icon('close')}</button></div><div class="coo-home-needs" data-testid="home-needs"></div><div class="coo-home-save" data-testid="home-save-warning" role="status" hidden></div><footer class="coo-home-controls-row"><button type="button" data-testid="home-pause">${icon('pause')}<span>暂停生活</span></button><label class="coo-life-autonomy"><input type="checkbox" data-testid="home-autonomy"><i></i>自主生活</label><span class="coo-plan-count"></span></footer></section>`;
+    <section class="coo-home-controls" aria-label="家园生活状态"><div class="coo-life-heading"><div class="coo-life-emblem">${icon('home')}</div><div><span class="coo-eyebrow">此刻的生活</span><div class="coo-home-activity" data-testid="home-activity" role="status">正在读取进度…</div></div><button type="button" class="coo-icon-button" data-testid="home-cancel" aria-label="取消当前任务与计划" title="取消当前任务与计划" disabled>${icon('close')}</button></div><div class="coo-home-needs" data-testid="home-needs"></div><div class="coo-home-save" data-testid="home-save-warning" role="status" hidden></div><footer class="coo-home-controls-row"><button type="button" data-testid="home-pause">${icon('pause')}<span>暂停生活</span></button><label class="coo-life-autonomy"><input type="checkbox" data-testid="home-autonomy"><i></i>自主生活</label><details class="coo-plan-count" hidden><summary data-testid="home-plan-toggle"></summary><ol data-testid="home-plan-steps" aria-label="接下来的安排"></ol></details></footer></section>`;
   root.append(layer);
   const menu=layer.querySelector('.coo-home-menu'),actions=layer.querySelector('.coo-home-actions');
   const pauseButton=layer.querySelector('[data-testid=home-pause]'),cancelButton=layer.querySelector('[data-testid=home-cancel]');
@@ -37,8 +37,31 @@ export function createLifePanel({root,scene,actor,ctx,signal,send,feedback,onCom
   for(const [key,label,glyph] of [['energy','精力','moon'],['hunger','饱腹','bowl'],['hygiene','整洁','drop'],['comfort','舒适','heart']]){
     const cell=document.createElement('div');cell.className='coo-need';cell.dataset.need=key;cell.innerHTML=`<span class="coo-need-icon">${icon(glyph)}</span><div><span class="coo-need-label">${label}</span><div class="coo-need-track" role="meter" aria-label="${label}" aria-valuemin="0" aria-valuemax="100"><i></i></div></div><strong></strong>`;needs.append(cell);needNodes.set(key,cell);
   }
-  const garden=createGardenPanel({root,signal,onSow:(entry,action,cropId)=>command(entry,action,cropId),onShop:button=>onCommerce('buy',{button,category:'seed'})});
+  const garden=createGardenPanel({root,signal,onHarvest:harvestBatch,onSow:(entry,action,cropId)=>command(entry,action,cropId),onShop:button=>onCommerce('buy',{button,category:'seed'})});
   let life=null,receivedAt=0,lastPresence=null,lastVisualKey=null,lastGardenKey=null,lastRecent=null,catalog=new Map(),selected=null,requestBusy=false,menuRevision=0;
+  const plan=layer.querySelector('.coo-plan-count'),planSummary=plan.querySelector('summary'),planList=plan.querySelector('ol');
+  let planLabels='',goods=new Map();
+  function paintPlan(){
+    const queue=life?.queue??[];
+    plan.hidden=queue.length===0;
+    if(plan.hidden){plan.open=false;planLabels='';return;}
+    planSummary.textContent='接下来 '+queue.length+' 步';
+    if(!plan.open)return;
+    const labels=queue.map(task=>{
+      if(!task.itemId)return '走到指定地点';
+      const item=catalog.get(task.itemId);
+      const action=item?.actions.find(a=>a.id===task.actionId);
+      const detail=task.commerce?.quote.lines.map(line=>(goods.get(line.itemId)?.label??'物品')+' × '+line.quantity).join('、')
+        ||books.find(book=>book.id===task.bookId)?.title
+        ||life.garden?.crops.find(c=>c.id===(task.cropId??task.planCropId??task.harvestCropId))?.label;
+      return [item?.label,action?.label,detail].filter(Boolean).join(' · ')||'正在读取安排…';
+    });
+    const key=labels.join('\n');
+    if(key===planLabels)return;
+    planLabels=key;
+    planList.replaceChildren(...labels.map(label=>{const li=document.createElement('li');li.textContent=label;return li;}));
+  }
+  plan.addEventListener('toggle',paintPlan,{signal});
   function positionMenu(){
     if(menu.hidden||!selected)return;
     const anchor=scene.getItem(selected)?.anchor,point=anchor&&scene.project(anchor);
@@ -87,7 +110,7 @@ export function createLifePanel({root,scene,actor,ctx,signal,send,feedback,onCom
       cell.querySelector('strong').textContent=value;cell.dataset.level=value<30?'low':value<60?'medium':'high';
       cell.querySelector('[role=meter]').setAttribute('aria-valuenow',String(value));cell.querySelector('i').style.width=`${value}%`;
     }
-    layer.querySelector('.coo-plan-count').textContent=life.queue?.length?`计划余下 ${life.queue.length} 步`:'';
+    paintPlan();
     const visuals={};
     for(const id of ['living.tv','study.laptop','bedroom.bedside','genkan.washer']){
       const value=life.items?.[id];if(!value)continue;
@@ -107,8 +130,13 @@ export function createLifePanel({root,scene,actor,ctx,signal,send,feedback,onCom
     if(requestBusy||signal.aborted)return;
     requestBusy=true;actions.querySelectorAll('button').forEach(button=>{button.disabled=true;});
     try{const state=await ctx.invoke(method,args);receive(state);return state;}
-    catch{feedback(life?.storage?.ok===false?'指令未保存，请检查可用磁盘空间后重试。':method==='command'&&args[0]?.itemId?.startsWith('plot-')?'菜畦状态或任务已变化，请查看当前进度后重试。':'指令未执行，请选可到达的物件或地面重试。');}
+    catch{feedback(life?.storage?.ok===false?'指令未保存，请检查可用磁盘空间后重试。':method==='harvestBatch'?'采收回执暂未收到，请重试确认。':method==='command'&&args[0]?.itemId?.startsWith('plot-')?'菜畦状态或任务已变化，请查看当前进度后重试。':'指令未执行，请选可到达的物件或地面重试。');}
     finally{requestBusy=false;if(!signal.aborted)refreshMenu();}
+  }
+  async function harvestBatch(batch){
+    const state=await invoke('harvestBatch',[batch]),result=state?.harvestBatch;
+    if(result?.accepted)feedback(result.duplicate?'已确认之前的采收安排。':`已安排 Coo 逐畦采收，共 ${result.taskIds.length} 畦。`);
+    return result;
   }
   async function command(entry,action,cropId,bookId){
     const revision=menuRevision;
@@ -207,6 +235,7 @@ export function createLifePanel({root,scene,actor,ctx,signal,send,feedback,onCom
   },{signal});
   void ctx.invoke('catalog').then(result=>{
     if(signal.aborted)return;books=result.books??[];catalog=new Map(result.items.map(entry=>[entry.id,entry]));garden.setCatalog(result);onCatalog(result);
+    goods=new Map((result.economy?.items??[]).map(item=>[item.id,item]));paintPlan();
     if(selected)selectItem(scene.getItem(selected));
   }).catch(()=>{if(!signal.aborted)feedback('暂时无法读取家具动作，请重新打开家园。');});
   return {receive,selectItem,update,presence,getState:()=>life?structuredClone(life):null,dispose(){if(shelf.open)shelf.close();shelf.remove();garden.dispose();layer.remove();}};

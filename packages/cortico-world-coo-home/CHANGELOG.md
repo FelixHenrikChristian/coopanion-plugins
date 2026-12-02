@@ -1,5 +1,13 @@
 # Changes
 
+## Unreleased
+
+- Chain harvests, sales, shopping, cooking and meals across real locations. The life panel shows upcoming steps. The plot detail window can send Coo to collect several ripe beds in one trip. Additional garden plans account for work Coo has already accepted.
+- Cook four dishes from all eight crops. The backpack shows the portions each recipe can make and any missing ingredients. Coo can eat at the table after cooking.
+- Pick a book from either shelf and continue from the last completed chapter. Check today's or yesterday's journal for household activities, crop yields and settled transactions.
+- Desktop harvest invitations refer to the original crop cycle. Queued news survives reconnects and respects quiet hours. Home chat keeps previous exchanges when tool responses are large.
+- Reuse the character's occlusion mask while the camera, character and surrounding geometry are still.
+
 ## 0.7.0 — daily routines
 
 - Coo follows local-time routines for breakfast, study, lunch, afternoon tea, dinner and bedtime. Each step uses the scene's furniture and saved activity clock, including when the panel is closed.

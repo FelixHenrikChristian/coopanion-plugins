@@ -19,11 +19,16 @@ test('real World declares native config and a role-free prompt; only independent
   const f=await fixture(t),world=f.create();await world.start();const ui=world.webUi();assert.deepEqual(ui.panels.map(panel=>panel.id),['home']);assert.equal(ui.config[0].owner,'world:coo-home');
   assert.deepEqual(Object.keys(ui.config[0].schema.properties).sort(),HOME_SETTING_KEYS.map(key=>`worlds.coo-home.${key}`).sort());assert.equal(ui.promptDocs[0].role,undefined);
   await assert.rejects(ui.invoke('settings','status',[]));await assert.rejects(ui.invoke('environment','environmentGet',[]));
-  const marker='NEUTRAL_HOME_ENVIRONMENT_ONLY';await writeFile(ui.promptDocs[0].deploymentPath,marker+'\n{{home.needs}}');assert.equal(f.requests.length,0);
+  const marker='NEUTRAL_HOME_ENVIRONMENT_ONLY',variables=world.envPromptVars();
+  const template=Object.keys(variables).map(key=>key+'={{'+key+' | empty}}').join('\n');
+  await writeFile(ui.promptDocs[0].deploymentPath,marker+'\n'+template);assert.equal(f.requests.length,0);
   await ui.invoke('home','chatSend',[{text:'A neutral home conversation.',clientId:'native-environment-one'}]);await Promise.all([...world.chat.pending]);assert.equal(world.chat.snapshot().job.status,'done');assert.ok(f.requests[0].system.includes(marker));assert.ok(f.requests[0].system.includes('精力'));assert.ok(!f.requests[0].system.includes('{{home.needs}}'));
   assert.ok(!JSON.stringify(world.status()).includes(marker));assert.ok(!JSON.stringify(world.envPromptVars()).includes(marker));assert.ok(!JSON.stringify(world.tools()).includes(marker));
+  for(const [key,value] of Object.entries(variables))assert.ok(f.requests[0].system.includes(key+'='+(value||'empty')));
+  assert.doesNotMatch(f.requests[0].system,/"transactions"|"plans"/);assert.ok(Array.isArray(world.homeView().transactions));
   f.advance(20*60000);await world.tick();
   await f.ctx.persist({autonomy:true,aiEnabled:true});await world.tick();f.advance(6000);await world.tick();await Promise.all([...world.brain.pending]);assert.equal(f.requests.at(-1).sessionId,'coo-home/autonomy');assert.ok(f.requests.at(-1).system.includes(marker));
+  assert.doesNotMatch(f.requests.at(-1).system,/"transactions"|"plans"/);
   await world.stop();const reopened=f.create();await reopened.start();assert.ok(reopened.chatSystem().includes(marker));assert.equal(reopened.brain.state.settings.aiEnabled,true);
 });
 

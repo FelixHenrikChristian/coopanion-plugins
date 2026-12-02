@@ -23,7 +23,10 @@ function harvest(f,cropId='spring-onion',plotId='plot-1'){
 const amount=(f,id)=>f.life.snapshot().inventory.items.find(item=>item.id===id)?.quantity??0;
 
 test('home cooking reserves owned vegetables, settles at the chosen surface, and serves only at the table',()=>{
-  const recipes=ECONOMY_CATALOG.filter(i=>i.recipe);assert.equal(recipes.length,3);
+  const recipes=ECONOMY_CATALOG.filter(i=>i.recipe);assert.equal(recipes.length,4);
+  assert.deepEqual(new Set(recipes.flatMap(d=>Object.keys(d.recipe.ingredients))),new Set(CROP_CATALOG.map(c=>c.id)));
+  const stirFry=recipes.find(d=>d.id==='dish-stir-fry');
+  assert.deepEqual(stirFry.recipe,{station:'kitchen.stove',prepMs:45_000,ingredients:{carrot:1,cabbage:1,pepper:1}});
   for(const dish of recipes){
     const f=fixture();const inventory=f.life.state.economy.stock;Object.assign(inventory,dish.recipe.ingredients);
     const order={kind:'cook',lines:[{itemId:dish.id,quantity:1}],eatAfter:true,requestId:f.id()};
@@ -75,6 +78,71 @@ test('replacing a reservation releases it; rejected orders preserve the current 
   assert.throws(()=>f.trade('buy','seed-pepper',3),/金币不足/);assert.equal(f.life.state.current.id,first);assert.equal(f.life.snapshot().wallet.available,0);
   f.trade('buy','food-milk',2);assert.equal(f.life.snapshot().wallet.reserved,20);assert.equal(f.life.state.economy.requests[0].status,'cancelled');
   f.life.command({itemId:'living.sofa',actionId:'sit'});assert.equal(f.life.snapshot().wallet.reserved,0);assert.equal(f.life.state.economy.balance,100);assert.equal(amount(f,'food-milk'),0);
+});
+
+test('a promised harvest can fund a sale and a home-cooked meal in order, even after reopening',()=>{
+  const f=fixture();
+  f.trade('buy','seed-cucumber');f.finish();
+  f.life.gardenPlan({plotIds:['plot-1'],cropId:'cucumber'});f.finish();f.finish();
+  f.set(f.life.snapshot().garden.plots[0].readyAt);
+  f.life.command({itemId:'plot-1',actionId:'harvest'});
+  const stale=f.life.export();stale.current.harvestCropId='tomato';
+  const wrongTarget=fixture(stale);wrongTarget.finish();
+  assert.equal(wrongTarget.life.state.recent.at(-1).outcome,'cancelled');
+  assert.equal(wrongTarget.life.state.garden.plots[0].stage,'ripe');assert.equal(amount(wrongTarget,'cucumber'),0);
+  assert.throws(()=>f.trade('sell','cucumber',11,{enqueue:true}),/数量不足/);
+  f.life.command({itemId:'plot-1',actionId:'harvest',enqueue:true});
+  assert.throws(()=>f.trade('sell','cucumber',11,{enqueue:true}),/数量不足/);
+  f.trade('sell','cucumber',9,{enqueue:true});
+  f.trade('cook','dish-cucumber',1,{eatAfter:true,enqueue:true});
+  const before=f.life.export(),cancelled=fixture(before);
+  cancelled.life.command({itemId:'living.tv',actionId:'tv'});
+  assert.equal(cancelled.life.state.garden.plots[0].stage,'ripe');
+  assert.ok(cancelled.life.state.economy.requests.slice(-3).every(r=>r.status==='cancelled'));
+  assert.equal(amount(cancelled,'cucumber'),0);
+  const restored=fixture(before),balance=restored.life.state.economy.balance;
+  assert.equal(amount(restored,'cucumber'),0);
+  restored.finish();assert.equal(amount(restored,'cucumber'),10);
+  assert.equal(restored.life.state.current.itemId,'shop.counter');
+  assert.equal(restored.life.state.economy.balance,balance);
+  restored.finish();assert.equal(amount(restored,'cucumber'),1);
+  assert.equal(restored.life.state.economy.balance,balance+90);
+  restored.finish();assert.equal(amount(restored,'dish-cucumber'),1);
+  restored.finish();assert.equal(amount(restored,'dish-cucumber'),0);
+  assert.equal(restored.life.state.garden.plots[0].harvests,1);
+  assert.deepEqual(restored.life.state.economy.transactions.map(row=>row.kind),['buy','sell','cook','consume']);
+});
+
+test('only ripe yields in the correct cycles fund a mixed sale and subsequent purchase',()=>{
+  const f=fixture();
+  f.trade('buy','seed-daikon');f.finish();
+  for(const [id,crop] of [['plot-1','spring-onion'],['plot-2','daikon']]){
+    f.life.gardenPlan({plotIds:[id],cropId:crop});f.finish();f.finish();
+  }
+  f.set(f.life.state.garden.plots[0].readyAt);
+  f.life.command({itemId:'plot-1',actionId:'harvest'});
+  f.life.command({itemId:'plot-2',actionId:'harvest',enqueue:true});
+  assert.throws(()=>f.trade('sell','daikon',1,{enqueue:true}),/数量不足/);
+  f.life.cancel();
+  f.set(f.life.state.garden.plots[1].readyAt);
+  f.life.command({itemId:'plot-1',actionId:'harvest'});
+  f.life.command({itemId:'plot-2',actionId:'harvest',enqueue:true});
+  const sale=f.life.commerce({kind:'sell',lines:[{itemId:'spring-onion',quantity:12},{itemId:'daikon',quantity:8}],enqueue:true,requestId:f.id()});
+  assert.equal(sale.total,12*2+8*6);
+  f.trade('buy','food-milk',12,{enqueue:true});
+  const saved=f.life.export(),badCycle=structuredClone(saved);
+  badCycle.current.expectedGardenCycle++;
+  assert.throws(()=>normalizeLifeState(badCycle,layout,f.now()),/reservations/);
+  // Older regular harvest tasks had no invitation binding. Their original
+  // current garden cycle is sufficient to restore a valid manual sequence.
+  saved.version=5;delete saved.library;
+  for(const task of [saved.current,...saved.queue]){delete task.harvestCropId;delete task.expectedGardenCycle;}
+  const restored=fixture(saved);
+  assert.equal(amount(restored,'spring-onion'),0);assert.equal(amount(restored,'daikon'),0);
+  while(restored.life.state.current)restored.finish();
+  assert.equal(restored.life.state.economy.balance,100-8+72-120);
+  assert.equal(amount(restored,'food-milk'),12);
+  assert.deepEqual(restored.life.state.garden.plots.slice(0,2).map(p=>p.harvests),[1,1]);
 });
 
 test('queued sale funds a later buy and bought seed supplies a later garden plan',()=>{

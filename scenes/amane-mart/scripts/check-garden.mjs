@@ -30,6 +30,10 @@ const visuals=createPlotVisuals(beds),initial=visuals.getPlotVisuals();
 const originalResources=resources(),soilOriginal=roles('soil').map(g=>g.children.map(m=>m.material.color.toArray()));
 function snapshot(stage,growth=0,wetness=0){return {plots:plots.map(p=>({id:p.id,cropId:p.cropId,stage,growth,wetness}))};}
 function fixedUnchanged(visible=true){for(const [mesh,matrices] of fixed){assert.equal(mesh.visible,visible);assert.deepEqual(mesh.instanceMatrix.array,matrices);}}
+const depthBeforeWater=visuals.getGeometryRevision(),drawBeforeWater=visuals.getRevision();
+visuals.setPlotVisuals(snapshot('ripe',1,.75));
+assert.equal(visuals.getGeometryRevision(),depthBeforeWater,'Wet soil alone must reuse plant geometry and actor occlusion');
+assert(visuals.getRevision()>drawBeforeWater,'Watering still changes the visible soil');
 for(let cycle=0;cycle<40;cycle++){
   visuals.setPlotVisuals(snapshot('empty'));assert(roles('plants').every(m=>!m.visible));assert(roles('seed').every(m=>!m.visible));fixedUnchanged(false);
   visuals.setPlotVisuals(snapshot('seeded'));assert(roles('plants').every(m=>!m.visible));assert(roles('seed').every(m=>m.visible));fixedUnchanged();

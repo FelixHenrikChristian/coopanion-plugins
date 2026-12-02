@@ -29,8 +29,13 @@ const scalar=(value,fallback)=>Number.isFinite(value)?value:fallback;
 const plain=value=>value&&typeof value==='object'&&!Array.isArray(value);
 const skippedRows=rows=>{
   if(!Array.isArray(rows)||rows.length>8)throw Error('Invalid skipped garden plots.');
-  return rows.map(row=>{if(!plain(row)||!/^plot-[1-8]$/.test(row.itemId)||!CROP_CATALOG.some(crop=>crop.id===row.cropId)||!['occupied','already-growing','already-ripe'].includes(row.reason))throw Error('Invalid skipped garden plot.');return{itemId:row.itemId,cropId:row.cropId,reason:row.reason};});
+  return rows.map(row=>{if(!plain(row)||!/^plot-[1-8]$/.test(row.itemId)||!CROP_CATALOG.some(crop=>crop.id===row.cropId)||!['occupied','already-growing','already-ripe','already-planned'].includes(row.reason))throw Error('Invalid skipped garden plot.');return{itemId:row.itemId,cropId:row.cropId,reason:row.reason};});
 };
+function checkHarvestTarget(task,plot){
+  if(task.harvestCropId&&(plot.cropId!==task.harvestCropId||plot.cycle!==task.expectedGardenCycle)){
+    throw Object.assign(Error('原先要采收的作物已变化。'),{code:'GARDEN_STAGE'});
+  }
+}
 function normalizePlans(raw,stamp){
   if(raw===undefined)return[];if(!Array.isArray(raw)||raw.length>MAX_PLANS)throw Error('Invalid household plans.');
   const ids=new Set();return raw.map(plan=>{
@@ -137,7 +142,7 @@ export function normalizeLifeState(raw,layout,now){
   }
   if(migrated.queue!==undefined&&!Array.isArray(migrated.queue))throw Error('Invalid saved queue.');
   const queue=(migrated.queue??[]).slice(0,MAX_QUEUE).map(task),garden=migrated.version<2?createGarden(layout):normalizeGarden(migrated.garden,layout,offset,{legacy:migrated.version===2,quantitiesKnown:migrated.version>=4});
-  const economy=migrated.version<5?createEconomy(garden):normalizeEconomy(migrated.economy,[current,...queue],offset);
+  const economy=migrated.version<5?createEconomy(garden):normalizeEconomy(migrated.economy,[current,...queue],offset,garden.plots);
   return{version:6,library:normalizeLibrary(migrated.library),layoutVersion:layout.layoutVersion??1,revision:Math.max(0,Math.floor(scalar(migrated.revision,0))),counter:Math.max(0,Math.floor(scalar(migrated.counter,0))),updatedAt:Math.min(now,migrated.updatedAt),plans,economy,routine:savedRoutine(migrated.routine),moments:recentMoments(migrated.moments,now),
     position:clone(migrated.position),needs:Object.fromEntries(NEEDS.map(key=>[key,clamp(scalar(migrated.needs[key],75))])),paused:migrated.paused===true,pausedAt:stamp(migrated.pausedAt),autonomy:migrated.autonomy!==false,
     manualUntil:stamp(migrated.manualUntil),nextAutoAt:stamp(migrated.nextAutoAt),autoIndex:Math.max(0,Math.floor(scalar(migrated.autoIndex,0))),items,current,queue,garden,
@@ -237,12 +242,14 @@ export class HomeLife{
     task.actionId=action.id;task.destination=clone(destination??action.stance.position);return task;
   }
   begin(task,time){
-    assertResources(this.state.economy,[task,...this.state.queue]);
+    // The next action needs resources that have actually settled. Later actions
+    // check their own requirements when they start.
+    assertResources(this.state.economy,[task],this.state.garden.plots);
     advanceGarden(this.state.garden,time);
     if(task.itemId?.startsWith('plot-')){
       const action=this.definition(task).canonical,plot=validateGardenAction(this.state.garden,task.itemId,action,task.expectedGardenCycle??null,task.cropId);
       if(task.planId&&action!=='sow'&&plot.cropId!==task.planCropId){const error=Error('菜畦作物已变化，旧园艺计划已停止。');error.code='GARDEN_STAGE';throw error;}
-      if(task.harvestCropId && plot.cropId!==task.harvestCropId)throw Object.assign(Error('这畦已换种其他作物。'),{code:'GARDEN_STAGE'});
+      checkHarvestTarget(task,plot);
       task.gardenCycle=plot.cycle;
     }
     const route=this.navigation.preparedRoute(this.state.position,task.destination),points=timedRoute(route,time);
@@ -273,6 +280,7 @@ export class HomeLife{
     try{
       if(task.itemId?.startsWith('plot-')){
         const garden=clone(this.state.garden),economy=clone(this.state.economy),plot=garden.plots.find(row=>row.id===task.itemId),harvestCrop=plot.cropId;
+        checkHarvestTarget(task,plot);
         if(action.canonical==='sow')useSeed(economy,task);
         applyGardenAction(garden,task.itemId,action.canonical,time,task.gardenCycle,task.cropId);
         if(action.canonical==='harvest')addHarvest(economy,harvestCrop,CROP_CATALOG.find(crop=>crop.id===harvestCrop).yieldCount);
@@ -364,16 +372,42 @@ export class HomeLife{
     if(offline)this.offline={elapsedMs:elapsed,simulatedMs:time-start,approximate,completed};
     return withSnapshot?this.snapshot():undefined;
   }
+  gardenAfterPending(){
+    const garden=clone(this.state.garden);
+    const time=this.state.paused?this.state.pausedAt:this.state.updatedAt;
+    const cancelledPlans=new Set();
+    for(const task of [this.state.current,...this.state.queue]){
+      if(!task?.itemId?.startsWith('plot-')||cancelledPlans.has(task.planId))continue;
+      const action=this.definition(task).canonical;
+      if(!['sow','water','harvest'].includes(action))continue;
+      try{
+        checkHarvestTarget(task,garden.plots.find(plot=>plot.id===task.itemId));
+        applyGardenAction(garden,task.itemId,action,time,task.expectedGardenCycle??task.gardenCycle??null,task.cropId);
+      }catch(error){
+        if(error.code!=='GARDEN_STAGE')throw error;
+        if(task.planId)cancelledPlans.add(task.planId);
+      }
+    }
+    return garden;
+  }
   command({itemId,actionId,enqueue=false,cropId,bookId}={}){
     if(typeof itemId!=='string'||typeof actionId!=='string'||typeof enqueue!=='boolean')throw Error('请选择物件和动作。');
     this.advance();const now=this.state.updatedAt,task=this.makeTask(itemId,actionId,'manual',now,undefined,cropId);
     if(bookId!==undefined){if(task.actionId!=='read'||!findBook(bookId))throw Error('请从书架上选一本书。');task.bookId=bookId;}
     if(COMMERCE_ACTIONS.has(this.definition(task).canonical))throw commerceError('请从购物、出售、茶单或背包中选择具体商品。');
-    if(itemId.startsWith('plot-')&&!(enqueue&&this.state.current?.source==='manual'))validateGardenAction(this.state.garden,itemId,this.definition(task).canonical,null,task.cropId);
+    const queued=enqueue&&this.state.current?.source==='manual';
+    if(itemId.startsWith('plot-')){
+      const action=this.definition(task).canonical;
+      // A queued action can depend on work still underway. It is validated
+      // again when it reaches the front of the queue.
+      const plot=queued?this.gardenAfterPending().plots.find(p=>p.id===itemId)
+        :validateGardenAction(this.state.garden,itemId,action,null,task.cropId);
+      if(action==='harvest'&&plot.cropId)Object.assign(task,{harvestCropId:plot.cropId,expectedGardenCycle:plot.cycle});
+    }
     // Validate reachability before superseding a working manual task.
     this.navigation.route(this.state.position,task.destination);
-    assertResources(this.state.economy,enqueue&&this.state.current?.source==='manual'?[this.state.current,...this.state.queue,task]:[task]);
-    if(enqueue&&this.state.current?.source==='manual'){
+    assertResources(this.state.economy,queued?[this.state.current,...this.state.queue,task]:[task],this.state.garden.plots);
+    if(queued){
       if(this.state.queue.length>=MAX_QUEUE)throw Error('家园队列已满，请先完成或取消一些任务。');this.state.queue.push(task);
     }else{this.abandon('superseded',now);this.rebasePause(now);this.begin(task,now);}
     this.state.manualUntil=(this.state.paused?this.state.pausedAt:now)+15_000;this.touch();return this.snapshot();
@@ -390,7 +424,7 @@ export class HomeLife{
       const [itemId,actionId]=commerceTarget(order.quote),task=this.makeTask(itemId,actionId,'manual',now);
       task.commerce=order;this.navigation.route(this.state.position,task.destination);return task;
     });
-    assertResources(this.state.economy,queued?[this.state.current,...this.state.queue,...tasks]:tasks);
+    assertResources(this.state.economy,queued?[this.state.current,...this.state.queue,...tasks]:tasks,this.state.garden.plots);
     const receipts=tasks.map((task,i)=>({...task.commerce,taskId:task.id,time:now,queued:queued||i>0}));
     const check=clone(this.state.economy);
     for(const record of receipts)acceptCommerce(check,record);
@@ -426,22 +460,25 @@ export class HomeLife{
     validateCrop(cropId);
     if(!Array.isArray(plotIds)||plotIds.length<1||plotIds.length>8||new Set(plotIds).size!==plotIds.length||typeof enqueue!=='boolean')throw Error('请选择1–8块不重复的菜畦。');
     this.advance();const now=this.state.updatedAt,steps=[],skipped=[];
+    const queued=enqueue&&this.state.current?.source==='manual';
+    const garden=queued?this.gardenAfterPending():this.state.garden;
     for(const itemId of plotIds){
-      const plot=this.state.garden.plots.find(value=>value.id===itemId);if(!plot)throw Error('找不到计划中的菜畦。');
-      if(plot.stage!=='empty'&&plot.cropId!==cropId){skipped.push({itemId,cropId:plot.cropId,reason:'occupied'});continue;}
+      const plot=garden.plots.find(value=>value.id===itemId);if(!plot)throw Error('找不到计划中的菜畦。');
+      const current=this.state.garden.plots.find(value=>value.id===itemId);
+      const planned=plot.cycle!==current.cycle||plot.stage!==current.stage;
+      if(plot.stage!=='empty'&&plot.cropId!==cropId){skipped.push({itemId,cropId:plot.cropId,reason:planned?'already-planned':'occupied'});continue;}
       if(plot.stage==='empty')steps.push({itemId,actionId:'sow',cropId,expectedGardenCycle:plot.cycle},{itemId,actionId:'water',expectedGardenCycle:plot.cycle+1});
       else if(plot.stage==='seeded')steps.push({itemId,actionId:'water',expectedGardenCycle:plot.cycle});
-      else skipped.push({itemId,cropId,reason:plot.stage==='ripe'?'already-ripe':'already-growing'});
+      else skipped.push({itemId,cropId,reason:planned?'already-planned':plot.stage==='ripe'?'already-ripe':'already-growing'});
     }
     if(!steps.length)return{ok:true,accepted:false,outcome:'no-op',planId:null,taskIds:[],skipped};
-    const queued=enqueue&&this.state.current?.source==='manual';
     if(queued&&this.state.queue.length+steps.length>MAX_QUEUE)throw Error('家园队列已满，请先完成或取消一些任务。');
     // Validate every destination before replacing any running task or modifying
     // a plot. Later stages are validated again at their actual start and finish.
     for(const step of steps){const action=this.definition(step);this.navigation.route(this.state.position,action.stance.position);}
     const planId=`garden-plan-${this.state.counter+1}`;
     const tasks=steps.map(step=>Object.assign(this.makeTask(step.itemId,step.actionId,'manual',now,undefined,step.cropId),{planId,planCropId:cropId,expectedGardenCycle:step.expectedGardenCycle}));
-    assertResources(this.state.economy,queued?[this.state.current,...this.state.queue,...tasks]:tasks);
+    assertResources(this.state.economy,queued?[this.state.current,...this.state.queue,...tasks]:tasks,this.state.garden.plots);
     if(!queued){this.abandon('superseded',now);this.rebasePause(now);}
     this.state.plans.push({id:planId,cropId,taskIds:tasks.map(task=>task.id),createdAt:now,outcomes:{},skipped});this.state.plans=this.state.plans.slice(-MAX_PLANS);
     if(queued)this.state.queue.push(...tasks);

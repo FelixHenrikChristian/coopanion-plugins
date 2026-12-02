@@ -58,7 +58,7 @@ export class HomeModel{
   constructor({ctx,host={},sdkLoader=loadHostSdk,selection=selectedModel,timeoutMs=90_000,maxRounds=4}={}){
     this.ctx=ctx;this.host=host;this.sdkLoader=sdkLoader;this.selection=selection;this.timeoutMs=timeoutMs;this.maxRounds=maxRounds;this.registry=null;this.entries={};this.reported=new Set();this.closed=false;this.controller=new AbortController();this.inflight=new Set();this.ended=true;
   }
-  async run({records=[],system='',tools=[],signal,onText=noop,onRecords=async()=>{},beforeRespond=async()=>{},sessionId='home'}={}){
+  async run({records=[],system='',tools=[],signal,onText=noop,onRecords,beforeRespond=async()=>{},sessionId='home'}={}){
     checkAbort(signal);if(this.closed)throw safeError('HOME_CANCELLED','家园已关闭。');
     const timeout=AbortSignal.timeout(this.timeoutMs),combined=AbortSignal.any([this.controller.signal,timeout,...(signal?[signal]:[])]);
     let sdk,selected;
@@ -71,7 +71,11 @@ export class HomeModel{
     const prefix=sdk.message('system',[system,'以下是只读沿用的人格设定。家园只能操作本次工具表中的家园物件，不能访问桌面、文件、主会话或修改人格。',selected.constitution].join('\n\n'));
     const context=[prefix,...structuredClone(records)],added=[],calls=new Map();let finalText='',totalCalls=0;
     const report=attempts=>{for(const attempt of attempts??[]){if(!attempt||this.reported.has(attempt.id))continue;this.reported.add(attempt.id);try{this.host.reportUsage?.(sdk.usageCounters(attempt.meters),{model:attempt.origin?.model??spec.model,label:'coo家园',charges:attempt.charges??[]});}catch{}}if(this.reported.size>1024)this.reported=new Set([...this.reported].slice(-512));};
-    const append=async values=>{context.push(...values);added.push(...values);if(JSON.stringify(added).length>180_000)throw safeError('HOME_MODEL_LIMIT','本轮回复内容过长，已停止继续生成。');await onRecords(structuredClone(added));};
+    const append=async values=>{
+      context.push(...values);added.push(...values);
+      if(JSON.stringify(added).length>180_000)throw safeError('HOME_MODEL_LIMIT','本轮回复内容过长，已停止继续生成。');
+      if(onRecords)await onRecords(structuredClone(added));
+    };
     try{
       for(let round=0;round<this.maxRounds;round++){
         checkAbort(combined);await beforeRespond();checkAbort(combined);totalCalls++;

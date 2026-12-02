@@ -18,19 +18,32 @@ export function plotInformation(plot,now,paused=false){
   };
 }
 
-export function createGardenPanel({root,signal,onSow,onShop=()=>{}}){
+export function createGardenPanel({root,signal,onSow,onHarvest,onShop=()=>{}}){
   const overlay=document.createElement('div');overlay.className='coo-home-garden-overlay';overlay.hidden=true;
-  overlay.innerHTML=`<section class="coo-home-garden-dialog" role="dialog" aria-modal="true" aria-label="菜园" data-testid="home-garden-dialog"><header><div><span class="coo-eyebrow">THE GARDEN</span><h2></h2></div><button type="button" class="coo-icon-button" data-testid="home-garden-close" aria-label="关闭菜园窗口">${icon('close')}</button></header><div class="coo-home-plot-inspect" data-testid="home-plot-details" hidden><div class="coo-plot-hero">${icon('leaf')}<div><span data-plot-stage></span><h3></h3></div><strong data-plot-progress></strong></div><div class="coo-plot-progress"><i></i></div><dl class="coo-plot-facts"></dl><p class="coo-plot-note"></p><div class="coo-plot-history"></div></div><div class="coo-home-crop-choice" data-testid="home-crop-dialog" hidden><p class="coo-home-crop-note">一包种子种一整畦；小葱一直免费。播种完成后消耗种子，首次浇水开始生长。</p><div class="coo-home-crop-list"></div><button type="button" class="coo-text-button coo-seed-shop" data-testid="home-seed-shop">去便利店买种子</button></div><p class="coo-home-crop-status" role="status"></p></section>`;
+  overlay.innerHTML=`<section class="coo-home-garden-dialog" role="dialog" aria-modal="true" aria-label="菜园" data-testid="home-garden-dialog"><header><div><span class="coo-eyebrow">THE GARDEN</span><h2></h2></div><button type="button" class="coo-icon-button" data-testid="home-garden-close" aria-label="关闭菜园窗口">${icon('close')}</button></header><div class="coo-home-plot-inspect" data-testid="home-plot-details" hidden><div class="coo-plot-hero">${icon('leaf')}<div><span data-plot-stage></span><h3></h3></div><strong data-plot-progress></strong></div><div class="coo-plot-progress"><i></i></div><dl class="coo-plot-facts"></dl><p class="coo-plot-note"></p><div class="coo-plot-history"></div><div data-harvest-group hidden><p class="coo-plot-note" data-harvest-plots></p><button type="button" class="coo-text-button" data-testid="home-harvest-batch"></button></div></div><div class="coo-home-crop-choice" data-testid="home-crop-dialog" hidden><p class="coo-home-crop-note">一包种子种一整畦；小葱一直免费。播种完成后消耗种子，首次浇水开始生长。</p><div class="coo-home-crop-list"></div><button type="button" class="coo-text-button coo-seed-shop" data-testid="home-seed-shop">去便利店买种子</button></div><p class="coo-home-crop-status" role="status"></p></section>`;
   root.append(overlay);
   const dialog=overlay.querySelector('section'),title=overlay.querySelector('h2'),inspect=overlay.querySelector('.coo-home-plot-inspect'),choice=overlay.querySelector('.coo-home-crop-choice'),list=overlay.querySelector('.coo-home-crop-list'),status=overlay.querySelector('.coo-home-crop-status');
   let selected=null,life=null,returnFocus=null,request=null,busy=false,generation=0,economy=null;
-  function open(kind,id,button){generation++;selected=id;returnFocus=button;overlay.hidden=false;inspect.hidden=kind!=='inspect';choice.hidden=kind!=='choose';title.textContent=`菜畦 ${id.slice(5)} · ${kind==='inspect'?'生长记录':'选择作物'}`;dialog.setAttribute('aria-label',title.textContent);status.textContent='';overlay.querySelector('button').focus();}
+  const batchGroup=inspect.querySelector('[data-harvest-group]'),batchButton=batchGroup.querySelector('button');
+  let displayedBatch=null,pendingBatch=null;
+  function open(kind,id,button){generation++;displayedBatch=null;pendingBatch=null;selected=id;returnFocus=button;overlay.hidden=false;inspect.hidden=kind!=='inspect';choice.hidden=kind!=='choose';title.textContent=`菜畦 ${id.slice(5)} · ${kind==='inspect'?'生长记录':'选择作物'}`;dialog.setAttribute('aria-label',title.textContent);status.textContent='';overlay.querySelector('button').focus();}
   function close(){generation++;overlay.hidden=true;selected=null;request=null;if(returnFocus?.isConnected&&returnFocus.getClientRects().length)returnFocus.focus();else root.querySelector('[data-testid=home-follow]')?.focus();returnFocus=null;}
   function paint(){
     if(overlay.hidden)return;
     if(!choice.hidden){paintChoices();return;}
     if(inspect.hidden)return;
     const plot=life?.garden?.plots.find(p=>p.id===selected);if(!plot)return;
+    const ripe=life.garden.plots.filter(p=>p.stage==='ripe').map(p=>({itemId:p.id,cropId:p.cropId,cycle:p.cycle}));
+    displayedBatch=pendingBatch??{stamp:displayedBatch?.stamp??life.harvestStamp,plots:ripe};
+    const beds=displayedBatch.plots;
+    batchGroup.hidden=beds.length<2||!displayedBatch.stamp;
+    if(!batchGroup.hidden){
+      const tasks=[life.current,...(life.queue??[])].filter(Boolean);
+      const scheduled=beds.every(p=>tasks.some(t=>['harvest','采收'].includes(t.actionId)&&t.itemId===p.itemId&&(t.expectedGardenCycle??t.gardenCycle)===p.cycle));
+      batchGroup.querySelector('[data-harvest-plots]').textContent=`第 ${beds.map(p=>p.itemId.slice(5)).join('、')} 畦`+(scheduled?' · 已安排采收':' · 作物已成熟');
+      batchButton.textContent=`采收这 ${beds.length} 畦`;
+      batchButton.disabled=busy||scheduled&&!pendingBatch;
+    }
     const info=plotInformation(plot,life.now,life.paused);
     Object.assign(inspect.dataset,{plotId:plot.id,stage:plot.stage,growth:String(plot.growth)});
     inspect.querySelector('[data-plot-stage]').textContent=info.stage;inspect.querySelector('h3').textContent=info.title;
@@ -41,6 +54,20 @@ export function createGardenPanel({root,signal,onSow,onShop=()=>{}}){
     const crops=life.garden.crops??[],history=Object.entries(plot.harvestedByCrop??{}).filter(([,count])=>count>0).map(([id,count])=>{const c=crops.find(c=>c.id===id);return `${c?.label??id} ${count}${c?.yieldUnit??''}`;});
     inspect.querySelector('.coo-plot-history').textContent=`累计采收 ${plot.harvests} 次${history.length?` · ${history.join('、')}`:' · 本版开始记录收获数量'}`;
   }
+  batchButton.addEventListener('click',async()=>{
+    if(busy||batchButton.disabled||!displayedBatch)return;
+    const current=generation;
+    pendingBatch=displayedBatch;busy=true;batchButton.disabled=true;status.textContent='正在安排采收…';
+    try{
+      const result=await onHarvest(pendingBatch);
+      if(current!==generation)return;
+      if(result?.accepted){close();return;}
+      if(result){
+        displayedBatch=null;pendingBatch=null;
+        status.textContent=result.stale?'家园已有新的安排，请按当前菜畦重新确认。':'这一批作物已发生变化，请查看当前菜畦。';
+      }else status.textContent='暂未收到采收回执，可以重试确认。';
+    }finally{busy=false;paint();}
+  },{signal});
   function showDetails(id,button){open('inspect',id,button);paint();}
   function paintChoices(){
     for(const option of list.children){

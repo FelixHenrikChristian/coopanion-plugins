@@ -15,21 +15,73 @@ export function inventoryArt(item){
   return icon(item.category==='seed'?'leaf':item.category==='tea'?'tea':item.subcategory==='drink'?'drink':'food');
 }
 
-export function createBackpackPanel({root,signal,onUse=()=>{},onShop=()=>{}}){
+// A confirmed manual order replaces the active task and releases its reservations.
+export function recipeStock(recipe, inventory){
+  const ingredients=Object.entries(recipe.ingredients).map(([id,required])=>{
+    const stock=inventory?.items?.find(item=>(item.id??item.cropId)===id);
+    const owned=stock?.quantity??0;
+    return {id,required,owned,available:stock?.available??owned,missing:Math.max(0,required-owned)};
+  });
+  const portions=Math.min(...ingredients.map(({owned,required})=>Math.floor(owned/required)));
+  return {ingredients,portions};
+}
+
+export function createBackpackPanel({root,signal,onUse=()=>{},onShop=()=>{},onCook=()=>{}}){
   const controller=new AbortController(),events={signal:controller.signal};
   const overlay=document.createElement('div');overlay.className='coo-home-backpack-overlay';overlay.hidden=true;
-  overlay.innerHTML=`<section class="coo-home-backpack-dialog" role="dialog" aria-modal="true" aria-label="背包" data-testid="home-backpack-dialog"><header><div><span class="coo-eyebrow">LITTLE EVERYDAY THINGS</span><h2>背包</h2></div><button type="button" class="coo-icon-button" data-testid="home-backpack-close" aria-label="关闭背包">${icon('close')}</button></header><p class="coo-home-backpack-summary" role="status"></p><nav class="coo-inventory-tabs" aria-label="背包分类" hidden></nav><div class="coo-home-backpack-empty" data-testid="home-backpack-empty">${icon('harvest')}<h3>背包还是空的</h3><p>采收蔬菜或在便利店购买后，会放进这里。</p></div><ul class="coo-home-backpack-grid" data-testid="home-backpack-items" aria-label="背包物品"></ul><footer class="coo-home-backpack-note"><span>播种使用一包种子种一整块田；小葱种子一直免费。</span><button type="button" class="coo-text-button" data-testid="home-backpack-shop">去便利店选购</button></footer></section>`;
+  overlay.innerHTML=`<section class="coo-home-backpack-dialog" role="dialog" aria-modal="true" aria-label="背包" data-testid="home-backpack-dialog"><header><div><span class="coo-eyebrow">LITTLE EVERYDAY THINGS</span><h2>背包</h2></div><button type="button" class="coo-icon-button" data-testid="home-backpack-close" aria-label="关闭背包">${icon('close')}</button></header><p class="coo-home-backpack-summary" role="status"></p><nav class="coo-inventory-tabs" aria-label="背包分类" hidden></nav><section class="coo-backpack-recipes" aria-label="收成菜谱" hidden><h3>收成菜谱</h3><ul></ul></section><div class="coo-home-backpack-empty" data-testid="home-backpack-empty">${icon('harvest')}<h3>背包还是空的</h3><p>采收蔬菜或在便利店购买后，会放进这里。</p></div><ul class="coo-home-backpack-grid" data-testid="home-backpack-items" aria-label="背包物品"></ul><footer class="coo-home-backpack-note"><span>播种使用一包种子种一整块田；小葱种子一直免费。</span><button type="button" class="coo-text-button" data-testid="home-backpack-shop">去便利店选购</button></footer></section>`;
   root.append(overlay);
-  const closeButton=overlay.querySelector('[data-testid=home-backpack-close]'),summary=overlay.querySelector('.coo-home-backpack-summary'),empty=overlay.querySelector('.coo-home-backpack-empty'),grid=overlay.querySelector('ul'),tabs=overlay.querySelector('nav');
+  const closeButton=overlay.querySelector('[data-testid=home-backpack-close]'),summary=overlay.querySelector('.coo-home-backpack-summary'),empty=overlay.querySelector('.coo-home-backpack-empty'),grid=overlay.querySelector('.coo-home-backpack-grid'),tabs=overlay.querySelector('nav');
+  const recipes=overlay.querySelector('.coo-backpack-recipes'),recipeList=recipes.querySelector('ul');
   let inventory=null,wallet=null,returnFocus=null,opener=null,rendered=null,disposed=false,category='all',catalog=new Map();
   for(const [id,label] of [['all','全部'],['crop','农作物'],['seed','种子'],['food','食品饮料']]){
     const button=document.createElement('button');button.type='button';button.textContent=label;button.dataset.category=id;button.dataset.testid='home-backpack-category';button.setAttribute('aria-pressed',String(id===category));
     button.addEventListener('click',()=>{category=id;paint();},events);tabs.append(button);
   }
+  function paintRecipes(items){
+    const dishes=[...catalog.values()].filter(item=>item.recipe);
+    recipes.hidden=!inventory||!dishes.length||!(category==='crop'||category==='all'&&items.some(item=>item.category==='crop'));
+    if(recipes.hidden)return;
+    const choices=dishes.map(dish=>({dish,...recipeStock(dish.recipe,inventory)}));
+    choices.sort((a,b)=>Number(b.portions>0)-Number(a.portions>0));
+    recipeList.replaceChildren();
+    for(const {dish,portions,ingredients} of choices){
+      const row=document.createElement('li'),copy=document.createElement('div');
+      row.dataset.itemId=dish.id;
+      const name=document.createElement('strong'),detail=document.createElement('small');
+      name.textContent=dish.label;
+      if(portions){
+        detail.textContent='食材可做 '+portions+' 份'+(ingredients.some(i=>i.available<i.required)?' · 需使用当前任务预留的食材':'');
+      }else{
+        const missing=ingredients.filter(i=>i.missing>0).map(i=>{
+          const crop=catalog.get(i.id);
+          return (crop?.label??i.id)+' '+i.missing+' '+(crop?.unit??'份');
+        });
+        detail.textContent='还缺'+missing.join('、');
+      }
+      copy.append(name,detail);row.append(copy);
+      if(portions){
+        const button=document.createElement('button');
+        button.type='button';button.className='coo-text-button';button.textContent='做一份';
+        button.setAttribute('aria-label','做一份'+dish.label);row.append(button);
+      }
+      recipeList.append(row);
+    }
+  }
+  recipeList.addEventListener('click',event=>{
+    const button=event.target.closest('button');
+    if(!button)return;
+    const id=button.closest('li').dataset.itemId,previousOpener=opener,previousCategory=category;
+    onCook(id,button,()=>{
+      show(previousOpener,previousCategory);
+      recipeList.querySelector('[data-item-id="'+id+'"] button')?.focus();
+    });
+  },events);
   function paint(){
     if(disposed||overlay.hidden)return;
     const all=inventory?.items??[],items=all.filter(item=>category==='all'||(item.category??'crop')===category),key=JSON.stringify([inventory,wallet,category]);if(key===rendered)return;rendered=key;
     summary.textContent=inventory?`${all.length} 种物品${wallet?` · ${wallet.balance} 金币${wallet.reserved?`（已预留 ${wallet.reserved}）`:''}`:''}`:'正在读取背包…';
+    paintRecipes(all);
     tabs.hidden=!inventory;for(const button of tabs.children)button.setAttribute('aria-pressed',String(button.dataset.category===category));
     empty.hidden=!inventory||items.length>0;grid.hidden=!inventory||items.length===0;grid.replaceChildren();
     empty.querySelector('h3').textContent=all.length?'这一栏暂时是空的':'背包还是空的';
