@@ -33,4 +33,4 @@ Capture Guard is excluded from this authorization. It is private, maintained for
 
 发布规则核对来源：[Cortico 扩展文档](https://github.com/Pal-AI-Lab/Cortico/blob/main/docs/extensions.md)、[官方索引说明](https://github.com/Pal-AI-Lab/cortico-extensions/blob/main/README.md)、[标签词表](https://github.com/Pal-AI-Lab/cortico-extensions/blob/main/TAGS.md)。
 
-包内 `cortico.icon`、`cortico.screenshots`、`describe.json` 和 `CHANGELOG.md` 是市场展示的来源。截图最多八张，每张不超过 2 MB。npm 发布且内容核验后，向官方索引仓提交 `[sync] <包名>` Issue；等待自动回复，并检查 `catalog.json` 版本与截图条目。同步成功不等于官方认证，不自行声明官方徽标。
+包内 `cortico.icon`、`cortico.screenshots`、`describe.json` 和 `CHANGELOG.md` 是市场展示的来源。截图最多八张，每张不超过 2 MB。对于已收录的包，npm 发布并核验后等待[官方定时同步](https://github.com/Pal-AI-Lab/cortico-extensions/blob/main/.github/workflows/sync.yml)，再检查 `catalog.json` 的版本和截图条目。需要手动触发时可使用 `[sync] <包名>` Issue。同步成功不等于官方认证，不自行声明官方徽标。

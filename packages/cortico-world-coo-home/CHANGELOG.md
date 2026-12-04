@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 0.8.0 — 晚间相约与街角明信片
 
 - Coo can invite you to watch TV from desktop chat on a quiet evening. Accepting sends Coo to the living-room sofa. Declining leaves the evening free.
 - Finishing a drawing at the study desk displays a postcard of the neighborhood in the hallway. The latest finished piece survives interruptions and restarts.
