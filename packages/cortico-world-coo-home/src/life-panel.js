@@ -174,8 +174,9 @@ export function createLifePanel({root,scene,actor,ctx,signal,send,feedback,onCom
   }
   function selectItem(value){
     if(!value)return;menuRevision++;garden.close();scene.setActiveBuilding?.(value.id.startsWith('shop.')?'shop':value.id.startsWith('teahouse.')?'teahouse':'home');selected=value.id;menu.hidden=false;menu.dataset.itemId=value.id;
-    menu.querySelector('strong').textContent=value.id.startsWith('plot-')?`菜畦 ${value.id.slice(5)}`:value.label;actions.replaceChildren();
     const entry=catalog.get(value.id);
+    menu.querySelector('strong').textContent=entry?.label??(value.id.startsWith('plot-')?`菜畦 ${value.id.slice(5)}`:value.label);
+    actions.replaceChildren();
     if(!entry){const text=document.createElement('span');text.textContent='正在读取可用动作…';actions.append(text);refreshMenu();return;}
     const choices=[...entry.actions];
     if(['kitchen.stove','kitchen.prepCart'].includes(entry.id))choices.push({id:'recipe',label:'用收成做菜'});

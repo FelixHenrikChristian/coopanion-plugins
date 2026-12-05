@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import {createFurnitureVisuals} from './furniture-visuals.js';
+import {inventory} from './navigation-inventory.js';
+
+const furnitureLabels = new Map(inventory.map(item => [item.id, item.label]));
 
 // Furniture uses room-local assemblies and a walk-up point on the adjacent
 // floor. Actor anchors sit on the actual mattress, chair or cushion as needed.
@@ -13,14 +16,14 @@ export function buildHomeFurniture(k, register) {
     const m=new THREE.Mesh(geometry,material);
     m.position.set(x,y,z);m.receiveShadow=true;m.castShadow=true;parent.add(m);return m;
   };
-  function furniture(room,id,label,x,z,access,actions,template,anchor=[0,.42,0],angle=0,y=F){
+  function furniture(room,id,x,z,access,actions,template,anchor=[0,.42,0],angle=0,y=F){
     if(!rooms.has(room)) rooms.set(room,k.group('Home furniture · '+room,2.24+rooms.size*.075));
     const g=new THREE.Group();g.position.set(x,y,z);g.rotation.y=angle;g.name=room+'.'+id;
     g.userData.preserveBatch=true;
     if(template){const [room,spot]=template.split('/');g.userData.templateSpot={room,spot};}
     rooms.get(room).add(g);g.updateWorldMatrix(true,false);
     const point=g.localToWorld(new THREE.Vector3(...anchor)).toArray();
-    register({id:g.name,room,label,actions,anchor:point,approach:[access[0],access[2]??F,access[1]],object:g});
+    register({id:g.name,room,label:furnitureLabels.get(g.name),actions,anchor:point,approach:[access[0],access[2]??F,access[1]],object:g});
     return g;
   }
   function geo(key,make){if(!cache.has(key))cache.set(key,make());return cache.get(key);}
@@ -228,7 +231,7 @@ export function buildHomeFurniture(k, register) {
   // Across-room viewing leaves the street-facing window open and makes the
   // kotatsu accessible from the hall along the entire north end of the sofa.
   const across=-Math.PI/2;
-  const sofa=furniture('living','sofa','榉木扶手双人沙发',-8.47,9.88,[-7.81,10.67],['sit','nap','tv','phone'],'living/sofa',[.18,.435,-.07],across);
+  const sofa=furniture('living','sofa',-8.47,9.88,[-7.81,10.67],['sit','nap','tv','phone'],'living/sofa',[.18,.435,-.07],across);
   for(const side of [-1,1]){
     box(sofa,side*.944,.129,.006,.068,.197,.659,'#82644c');
     box(sofa,side*.944,.031,.012,.122,.048,.735,'#755941');
@@ -250,7 +253,7 @@ export function buildHomeFurniture(k, register) {
   soft(sofa,.596,.875,.315,.391,.033,.255,.015,'#c98968');
   soft(sofa,.596,.696,.449,.391,.339,.032,.014,'#c98968');
   for(let n=0;n<7;n++)box(sofa,.433+n*.053,.511,.450,.014,.062,.018,'#d9b08a');
-  const rug=furniture('living','rug','棉织暖桌敷垫',-7.43,9.80,[-6.30,9.90],['sit','rest'],'living/rug',[.93,.022,.33]);
+  const rug=furniture('living','rug',-7.43,9.80,[-6.30,9.90],['sit','rest'],'living/rug',[.93,.022,.33]);
   soft(rug,0,.011,0,2.64,.022,1.73,.01,'#596973');
   const rugArt=tex('woven cotton runner',512,320,(c,w,h)=>{
     c.fillStyle='#c8ab8c';c.fillRect(0,0,w,h);
@@ -261,7 +264,7 @@ export function buildHomeFurniture(k, register) {
     for(let y=0;y<h;y+=3){c.fillStyle=y%2?'rgba(255,244,216,.25)':'rgba(82,68,59,.15)';c.fillRect(0,y,w,1);}
   });
   surface(rug,rugArt,0,.023,0,2.606,1.70,0,true);
-  const coffee=furniture('living','coffeeTable','被炉与煎茶',-7.17,9.88,[-6.20,9.72],['drink','read'],null,[0,.384,.06],across);
+  const coffee=furniture('living','coffeeTable',-7.17,9.88,[-6.20,9.72],['drink','read'],null,[0,.384,.06],across);
   legs(coffee,0,0,.89,.445,.320,oak,.029);
   kotatsuSkirt(coffee);
   soft(coffee,0,.313,0,1.23,.048,.666,.023,'#b07154');
@@ -279,7 +282,7 @@ export function buildHomeFurniture(k, register) {
   for(const [x,y,z] of [[.217,.466,.030],[.282,.468,-.004],[.259,.492,.050]]){
     orb(coffee,x,y,z,.044,.039,.043,'#dd9850');orb(coffee,x,y+.037,z,.008,.004,.008,'#7e8561');
   }
-  const media=furniture('living','console','双面桦木影音柜',-5.30,9.91,[-6.03,10.19],['inspect'],null,[0,.48,0],across);
+  const media=furniture('living','console',-5.30,9.91,[-6.03,10.19],['inspect'],null,[0,.48,0],across);
   for(const x of [-.991,-.195,.991])for(const z of [-.171,.171])box(media,x,.232,z,.035,.414,.035,steel);
   box(media,0,.111,0,2.08,.035,.409,steel);box(media,0,.441,0,2.18,.038,.436,maple);
   soft(media,-.574,.238,.014,.644,.185,.331,.021,'#44515c');
@@ -299,12 +302,12 @@ export function buildHomeFurniture(k, register) {
   }
   box(media,0,.411,-.252,1.880,.047,.153,'#ae8b68');
   bowl(media,-.587,.439,-.254,.080,'#718c83');
-  const tv=furniture('living','tv','独立电视机',-5.30,9.91,[-6.00,9.67],['tv','toggle'],'living/tv',[0,1.05,.091],across);
+  const tv=furniture('living','tv',-5.30,9.91,[-6.00,9.67],['tv','toggle'],'living/tv',[0,1.05,.091],across);
   for(const s of [-1,1])rod(tv,[s*.479,.56,0],[s*.592,.469,.089],.020,charcoal);
   soft(tv,0,.97,0,1.52,.866,.067,.028,'#303a40');
   const display=surface(tv,cityFilm(),0,.970,.036,1.458,.792,0,false,.80);
   display.name='tv-screen';box(tv,.627,.553,.037,.015,.007,.007,'#94b898',{emissive:'#99cda4',intensity:.74});
-  const shelf=furniture('living','shelf','唱片与窗边文库',-5.81,8.59,[-6.12,9.01],['read'],'living/shelf',[0,.75,.2]);
+  const shelf=furniture('living','shelf',-5.81,8.59,[-6.12,9.01],['read'],'living/shelf',[0,.75,.2]);
   for(const x of [-.375,.375])for(const z of [-.145,.145])box(shelf,x,.500,z,.03,1,.03,teal);
   for(const y of [.096,.411,.717,.976])box(shelf,0,y,0,.80,.027,.359,maple);
   books(shelf,0,.117,.017,9,.66);books(shelf,-.142,.432,.017,6,.41);
@@ -328,7 +331,7 @@ export function buildHomeFurniture(k, register) {
   soft(bench,-.221,.413,.005,.628,.062,.351,.027,blueCheck);
   book(bench,.304,.394,.030,.196,.038,.236,'#ab775d');
   cup(bench,.190,.395,-.071,'#d6cbb8',.68);
-  const water=furniture('living','water','玻璃饮水机',-5.40,11.12,[-6.06,11.05],['drink'],'living/water',[0,.91,-.13],Math.PI/2);
+  const water=furniture('living','water',-5.40,11.12,[-6.06,11.05],['drink'],'living/water',[0,.91,-.13],Math.PI/2);
   soft(water,0,.37,0,.38,.68,.35,.028,'#d3d9c5');box(water,0,.565,-.176,.215,.20,.016,'#697b78');
   cyl(water,0,.865,0,.126,.135,.28,'#a2c1c5',{segments:16,roughness:.30});
   cyl(water,0,.722,0,.137,.144,.038,'#678993',{segments:16});
@@ -341,7 +344,7 @@ export function buildHomeFurniture(k, register) {
   globe.scale.set(1,1.16,1);
   k.glow(sofa,lightX,1.286,lightZ,'#ffc586',.46,.16);
 
-  const bed=furniture('bedroom','bed','桦木床与棉绗被',-7.93,14.54,[-6.76,14.27],['sleep','nap'],'her_room/bed',[0,.488,.17]);
+  const bed=furniture('bedroom','bed',-7.93,14.54,[-6.76,14.27],['sleep','nap'],'her_room/bed',[0,.488,.17]);
   legs(bed,0,0,1.43,1.97,.223,'#816b57',.053);
   soft(bed,0,.215,0,1.72,.165,2.18,.037,'#b39170');
   soft(bed,0,.375,0,1.61,.238,2.049,.083,'#eee4d2');
@@ -382,7 +385,7 @@ export function buildHomeFurniture(k, register) {
   }
   soft(bed,0,.581,-1.055,1.73,.548,.090,.040,'#ad8d70');
   for(let i=0;i<10;i++)box(bed,-.715+i*.159,.60,-1.002,.040,.410,.014,'#bfa180');
-  const bedside=furniture('bedroom','bedside','床头文库与纸灯',-6.76,13.45,[-6.62,13.93],['read','toggle'],'her_room/bedside',[0,.54,0]);
+  const bedside=furniture('bedroom','bedside',-6.76,13.45,[-6.62,13.93],['read','toggle'],'her_room/bedside',[0,.54,0]);
   legs(bedside,0,0,.345,.315,.13,walnut,.029);box(bedside,0,.286,0,.454,.329,.374,oak);
   box(bedside,0,.314,.194,.394,.189,.015,maple);box(bedside,0,.33,.212,.098,.015,.027,brass);
   const lampX=-.082,lampZ=-.044;
@@ -396,7 +399,7 @@ export function buildHomeFurniture(k, register) {
   const bedsideGlow=k.glow(bedside,lampX,.69,lampZ,'#ffd4a2',.47,.13);
   book(bedside,.127,.454,.080,.108,.026,.16,'#758c91');book(bedside,.124,.482,.072,.105,.022,.15,'#c59776');
   box(bedside,.135,.503,.15,.021,.002,.037,'#aa725c');
-  const ward=furniture('bedroom','wardrobe','杉木推拉衣柜',-5.31,14.80,[-5.98,14.66],['dress','open'],'her_room/wardrobe',[0,1.04,.287],-Math.PI/2);
+  const ward=furniture('bedroom','wardrobe',-5.31,14.80,[-5.98,14.66],['dress','open'],'her_room/wardrobe',[0,1.04,.287],-Math.PI/2);
   const cabinetCedar=tex('quarter sawn cedar',288,576,(c,w,h)=>{
     c.fillStyle='#c29b72';c.fillRect(0,0,w,h);
     for(let i=0;i<77;i++){
@@ -432,7 +435,7 @@ export function buildHomeFurniture(k, register) {
     box(ward,(i-5)*.105,.964,-.234,.082,1.665,.016,battenTones[i%battenTones.length]);
   }
   for(const y of [.105,1.823])box(ward,0,y,-.233,1.211,.050,.020,'#ac845f');
-  const window=furniture('bedroom','window','窗边一枝花',-8.51,15.76,[-8.14,15.80],['look','rest'],'her_room/window',[0,.657,0]);
+  const window=furniture('bedroom','window',-8.51,15.76,[-8.14,15.80],['look','rest'],'her_room/window',[0,.657,0]);
   legs(window,0,0,.327,.275,.421,ash,.025);box(window,0,.43,0,.439,.035,.351,maple);plant(window,0,.45,0,.56,true);
 
   function stool(g,x,z,angle=0){
@@ -442,7 +445,7 @@ export function buildHomeFurniture(k, register) {
     for(const s of [-1,1])rod(a,[s*.176,.434,.16],[s*.182,.831,.205],.016,steel);
     soft(a,0,.756,.204,.42,.165,.054,.025,maple).rotation.x=.08;
   }
-  const dining=furniture('dining','dining','四人橡木餐桌',-3.24,9.77,[-2.28,10.65],['sit','eat','drink','consume'],'kitchen/dining',[.387,.512,.69]);
+  const dining=furniture('dining','dining',-3.24,9.77,[-2.28,10.65],['sit','eat','drink','consume'],'kitchen/dining',[.387,.512,.69]);
   legs(dining,0,0,1.18,.65,.699,oak,.050);
   soft(dining,0,.733,0,1.61,.084,.905,.041,maple);
   stripedOak(dining,0,.777,0,1.542,.836);
@@ -489,7 +492,7 @@ export function buildHomeFurniture(k, register) {
     for(let i=1;i<branch.length;i++)rod(dining,branch[i-1],branch[i],.0045,'#766454');
     for(let i=1;i<4;i++){const [x,y,z]=branch[i];orb(dining,x,y+.008,z,.019,.015,.018,i%2?'#ead0b8':'#dcad9e');}
   }
-  const sideboard=furniture('dining','teaCabinet','篱木茶水柜',-3.26,8.59,[-2.13,9.01],['tea','inspect'],null,[0,.827,.15]);
+  const sideboard=furniture('dining','teaCabinet',-3.26,8.59,[-2.13,9.01],['tea','inspect'],null,[0,.827,.15]);
   box(sideboard,0,.076,0,1.37,.105,.311,'#755940');
   soft(sideboard,0,.418,0,1.58,.623,.352,.016,'#947658');box(sideboard,0,.75,0,1.61,.042,.396,'#c5a783');
   stripedOak(sideboard,0,.773,0,1.554,.363);
@@ -547,7 +550,7 @@ export function buildHomeFurniture(k, register) {
       }
     });return surface(g,t,x,y,z,w,h,turn);
   }
-  const fridge=furniture('kitchen','fridge','双门冰箱',-1.58,15.48,[-2.12,15.18],['open','eat','snack'],'kitchen/fridge',[0,1.12,.297],-Math.PI/2);
+  const fridge=furniture('kitchen','fridge',-1.58,15.48,[-2.12,15.18],['open','eat','snack'],'kitchen/fridge',[0,1.12,.297],-Math.PI/2);
   soft(fridge,0,.918,0,.702,1.82,.66,.044,'#b8c7ba');
   soft(fridge,0,1.185,.324,.681,1.21,.076,.029,'#d1d9c8');
   soft(fridge,0,.294,.324,.681,.516,.078,.029,'#c4cfc0');
@@ -565,7 +568,7 @@ export function buildHomeFurniture(k, register) {
     box(fridge,s*.352,1.160,0,.007,.985,.538,'#bdc9bc');
     box(fridge,s*.352,.560,0,.009,.016,.612,'#7e938a');
   }
-  const sink=furniture('kitchen','sink','不锈钢洗涤台',-2.83,15.68,[-2.78,14.86],['wash','drink'],'kitchen/sink',[0,.88,.22],Math.PI);
+  const sink=furniture('kitchen','sink',-2.83,15.68,[-2.78,14.86],['wash','drink'],'kitchen/sink',[0,.88,.22],Math.PI);
   cupboard(sink,1.42,.60);
   soft(sink,-.13,.845,-.012,.68,.020,.431,.009,'#95a4a0');
   soft(sink,-.13,.857,-.012,.566,.023,.331,.011,'#526e70');
@@ -587,7 +590,7 @@ export function buildHomeFurniture(k, register) {
   for(const x of [-.334,-.308])box(sink,x,.586,.375,.010,.205,.006,'#73918b');
   cyl(sink,.578,.920,-.202,.041,.046,.153,'#96846c',{segments:14});
   for(const d of [-.013,.014])rod(sink,[.578+d,.979,-.202],[.566+d,1.114,-.194],.004,'#76573f');
-  const stove=furniture('kitchen','stove','双口灶与汤锅',-1.50,14.20,[-2.30,14.2],['cook','heat'],'kitchen/stove',[0,.907,.11],-Math.PI/2);
+  const stove=furniture('kitchen','stove',-1.50,14.20,[-2.30,14.2],['cook','heat'],'kitchen/stove',[0,.907,.11],-Math.PI/2);
   cupboard(stove,1.53,.561);
   box(stove,0,1.024,-.267,1.512,.359,.031,'#8b9d9b');
   tiledFace(stove,0,1.026,-.249,1.490,.340,14,4);
@@ -608,7 +611,7 @@ export function buildHomeFurniture(k, register) {
   box(stove,-.13,.491,.294,.612,.365,.022,'#586262');box(stove,-.13,.469,.306,.49,.236,.012,'#34474b');
   rod(stove,[-.426,.628,.327],[.164,.628,.327],.014,chrome);
   for(let i=0;i<2;i++)cyl(stove,-.29+i*.23,.722,.309,.025,.025,.02,chrome,{segments:12}).rotation.x=Math.PI/2;
-  const pantry=furniture('kitchen','pantry','调味料架',-4.62,13.44,[-3.95,13.60],['inspect'],null,[0,.93,.15],Math.PI/2);
+  const pantry=furniture('kitchen','pantry',-4.62,13.44,[-3.95,13.60],['inspect'],null,[0,.93,.15],Math.PI/2);
   // A fitted hutch consolidates the small jars and dishes into a warm wood
   // elevation. Its back belongs to the cabinet when the room wall disappears.
   box(pantry,0,1.014,-.149,1.075,1.848,.042,'#906f51');
@@ -643,7 +646,7 @@ export function buildHomeFurniture(k, register) {
   rod(pantry,[.208,1.424,.093],[.389,1.426,-.051],.008,'#645443');
 
   // A narrow wheeled work table leaves both routes between the hob and sink open.
-  const prep=furniture('kitchen','prepCart','木质备菜推车',-3.49,14.40,[-3.41,13.80],['inspect','cook'],null,[0,.77,.11],-.08);
+  const prep=furniture('kitchen','prepCart',-3.49,14.40,[-3.41,13.80],['inspect','cook'],null,[0,.77,.11],-.08);
   for(const x of [-.40,.40])for(const z of [-.21,.21]){
     const wheel=cyl(prep,x,.058,z,.056,.056,.039,'#4c4e4a',{segments:12});
     wheel.rotation.z=Math.PI/2;
@@ -667,7 +670,7 @@ export function buildHomeFurniture(k, register) {
   }
   for(const z of [.064,.13])cyl(prep,-.29,.860,z,.043,.042,.015,'#e9e1c2',{segments:14});
 
-  const shoes=furniture('genkan','shoe','玄关鞋柜',2.54,9.48,[1.94,9.95,.327],['dress','open'],'foyer/shoe',[0,.71,.17],-Math.PI/2,.327);
+  const shoes=furniture('genkan','shoe',2.54,9.48,[1.94,9.95,.327],['dress','open'],'foyer/shoe',[0,.71,.17],-Math.PI/2,.327);
   // A flip day-calendar and lacquer key tray are fixed to the
   // shoe cabinet itself, so the entry remains furnished in the wall-free view.
   const calendarPrint=tex('genkan day calendar',192,238,(c,w,h)=>{
@@ -720,12 +723,12 @@ export function buildHomeFurniture(k, register) {
   });
   const runner=surface(shoes,genkanRug,.21,.006,1.55,1.19,.432,0,true);
   runner.rotateZ(Math.PI/2);
-  const slips=furniture('genkan','slippers','待客布拖鞋',.015,9.53,[.62,9.60,.327],['wear'],null,[0,.047,.03],.08,.327);
+  const slips=furniture('genkan','slippers',.015,9.53,[.62,9.60,.327],['wear'],null,[0,.047,.03],.08,.327);
   for(const x of [-.084,.084]){
     soft(slips,x,.021,0,.142,.042,.286,.020,'#816e61');
     soft(slips,x,.049,-.057,.148,.091,.174,.041,blueCheck);
   }
-  const um=furniture('genkan','umbrella','伞篓',-.68,8.83,[.003,9.12,.327],['take','store'],null,[0,.606,0],0,.327);
+  const um=furniture('genkan','umbrella',-.68,8.83,[.003,9.12,.327],['take','store'],null,[0,.606,0],0,.327);
   cyl(um,0,.231,0,.163,.135,.438,'#889b9a',{segments:16});
   cyl(um,0,.45,0,.149,.145,.024,charcoal,{segments:16});
   for(let i=0;i<11;i++){
@@ -738,7 +741,7 @@ export function buildHomeFurniture(k, register) {
     add(um,geo('hook',()=>new THREE.TorusGeometry(.029,.009,6,13,Math.PI)),k.mat(oak),x+.029,.877+i*.019,z);
     rod(um,[x+.058,.877+i*.019,z],[x+.058,.850+i*.019,z],.008,oak);
   }
-  const washer=furniture('genkan','washer','家政洗衣机',2.49,10.84,[1.74,10.77],['laundry','open'],'laundry/washer',[0,.70,.32],-Math.PI/2);
+  const washer=furniture('genkan','washer',2.49,10.84,[1.74,10.77],['laundry','open'],'laundry/washer',[0,.70,.32],-Math.PI/2);
   soft(washer,0,.475,0,.719,.944,.658,.032,'#d6d8c7');
   box(washer,0,.766,.332,.684,.178,.017,'#a7b6ad');box(washer,-.179,.785,.348,.181,.077,.013,charcoal);
   const washerIndicators=[];
@@ -748,7 +751,7 @@ export function buildHomeFurniture(k, register) {
     const disk=cyl(washer,0,.415,z,r,r,.029,col,{segments:28});disk.rotation.x=Math.PI/2;
   }
   for(let i=0;i<3;i++)soft(washer,-.02,.973+i*.042,-.02,.359-i*.02,.046,.225,.02,i===1?'#92afa6':'#d2c2a4');
-  const gallery=furniture('corridor','gallery','走廊边柜与南天插花',-7.48,12.40,[-7.48,11.91],['look'],'corridor/gallery',[0,.88,-.06]);
+  const gallery=furniture('corridor','gallery',-7.48,12.40,[-7.48,11.91],['look'],'corridor/gallery',[0,.88,-.06]);
   box(gallery,0,.072,-.045,1.24,.144,.28,'#655045');
   box(gallery,0,.34,-.045,1.37,.42,.32,'#986c4e');
   box(gallery,0,.577,-.045,1.45,.055,.37,'#c99d73');
@@ -777,7 +780,7 @@ export function buildHomeFurniture(k, register) {
     }
   }
 
-  const fig=furniture('corridor','ficus','窗边的伞叶榕',-8.57,12.08,[-8.15,11.79],['water','look'],null,[0,.63,.09]);
+  const fig=furniture('corridor','ficus',-8.57,12.08,[-8.15,11.79],['water','look'],null,[0,.63,.09]);
   cyl(fig,0,.023,0,.247,.221,.045,'#9e7358',{segments:20});
   cyl(fig,0,.223,0,.235,.170,.386,'#bd805e',{segments:20});
   cyl(fig,0,.409,0,.244,.241,.061,'#c68f6c',{segments:20});
@@ -798,7 +801,7 @@ export function buildHomeFurniture(k, register) {
     leaf.rotation.set(.04+.18*Math.cos(i),a,.19*Math.sin(i));leaf.scale.setScalar(.65+.22*(i%3));
   }
 
-  const desk=furniture('study','desk','窗边的绘图与刻印书桌',.016,15.54,[-.10,14.43],['desk','read','draw'],'her_room/desk',[0,.51,.595],Math.PI);
+  const desk=furniture('study','desk',.016,15.54,[-.10,14.43],['desk','read','draw'],'her_room/desk',[0,.51,.595],Math.PI);
   for(const x of [-.731,.731]){
     box(desk,x,.388,0,.067,.684,.475,'#9f785a');
     box(desk,x,.058,0,.099,.072,.545,'#926e52');
@@ -839,7 +842,7 @@ export function buildHomeFurniture(k, register) {
   const shade=cyl(desk,-.505,1.213,-.084,.045,.084,.084,teal,{segments:18});
   shade.rotation.z=.26;
   const lampDisk=cyl(desk,-.495,1.172,-.084,.079,.079,.010,cream,{segments:18,emissive:'#ffdfac',intensity:1.1});lampDisk.rotation.z=.26;
-  const pc=furniture('study','laptop','便携电脑',.016,15.54,[-.10,14.43],['desk','type','toggle'],null,[0,1.09,-.127],Math.PI);
+  const pc=furniture('study','laptop',.016,15.54,[-.10,14.43],['desk','type','toggle'],null,[0,1.09,-.127],Math.PI);
   soft(pc,0,.813,0,.462,.027,.30,.012,'#7c8b8b');
   for(let row=0;row<3;row++)for(let col=0;col<8;col++)
     box(pc,-.153+col*.043,.829,-.046+row*.031,.032,.004,.021,'#48575b');
@@ -847,7 +850,7 @@ export function buildHomeFurniture(k, register) {
   const lid=new THREE.Group();lid.position.set(0,.830,-.138);lid.rotation.x=-.14;pc.add(lid);
   soft(lid,0,.146,0,.461,.291,.025,.011,'#465459');
   const laptopScreen=surface(lid,cityFilm(true),0,.145,.014,.430,.259,0,false,.65);laptopScreen.name='laptop-screen';
-  const studyShelf=furniture('study','books','书斋的书与杂志',-.79,13.86,[-.16,13.83],['read'],null,[0,.77,.17],Math.PI/2);
+  const studyShelf=furniture('study','books',-.79,13.86,[-.16,13.83],['read'],null,[0,.77,.17],Math.PI/2);
   for(const x of [-.481,.481])box(studyShelf,x,.64,0,.042,1.25,.282,oak);
   for(const h of [.08,.445,.83,1.249])box(studyShelf,0,h,0,.996,.039,.309,maple);
   books(studyShelf,0,.100,.025,12,.883);books(studyShelf,-.165,.466,.005,7,.527);
@@ -859,7 +862,7 @@ export function buildHomeFurniture(k, register) {
   soft(studyShelf,.350,1.293,.046,.161,.059,.126,.012,'#b98e63');
   for(let i=0;i<3;i++){box(studyShelf,.300+i*.048,1.345,.042,.034,.087,.040,'#8b6150');}
 
-  const bath=furniture('bathroom','shower','嵌入式浴缸与花洒',1.99,15.42,[2.04,14.66],['shower','bath'],'bathroom/shower',[0,.348,0]);
+  const bath=furniture('bathroom','shower',1.99,15.42,[2.04,14.66],['shower','bath'],'bathroom/shower',[0,.348,0]);
   // Continuous enamel inner lining and handmade glazed tiles on the apron.
   box(bath,0,.095,0,1.67,.182,.923,'#849599');
   for(const s of [-1,1]){
@@ -882,7 +885,7 @@ export function buildHomeFurniture(k, register) {
   const head=cyl(bath,.679,1.643,.239,.078,.078,.023,chrome,{segments:18});head.rotation.x=-.18;
   box(bath,.533,.842,.437,.279,.079,.082,chrome);
   for(let i=0;i<2;i++){cyl(bath,-.499+i*.138,.697,.449,.042,.043,.149,i?'#9eab96':'#cab697',{segments:10});box(bath,-.499+i*.138,.783,.448,.052,.022,.055,cream);}
-  const vanity=furniture('bathroom','sink','洗手盆',2.66,13.45,[2.07,13.54],['wash','brush'],'bathroom/sink',[0,.826,.115],-Math.PI/2);
+  const vanity=furniture('bathroom','sink',2.66,13.45,[2.07,13.54],['wash','brush'],'bathroom/sink',[0,.826,.115],-Math.PI/2);
   box(vanity,0,.395,0,.675,.745,.405,'#637f80');
   for(const s of [-1,1]){box(vanity,s*.159,.411,.210,.297,.564,.025,'#82a3a0');pull(vanity,s*.070,.596,.234,.054);}
   soft(vanity,0,.784,0,.719,.074,.454,.031,'#e7e4d0');
@@ -905,7 +908,7 @@ export function buildHomeFurniture(k, register) {
   soft(vanity,-.422,.534,-.006,.027,.316,.227,.012,'#eee1c8');
   soft(vanity,-.397,.586,-.006,.021,.208,.222,.010,'#cfc7af');
   for(const y of [.402,.422])box(vanity,-.438,y,-.006,.007,.008,.226,'#9ba494');
-  const toilet=furniture('bathroom','toilet','坐便器',1.39,13.57,[1.90,14.17],['toilet'],'bathroom/toilet',[0,.47,.07],Math.PI/2);
+  const toilet=furniture('bathroom','toilet',1.39,13.57,[1.90,14.17],['toilet'],'bathroom/toilet',[0,.47,.07],Math.PI/2);
   orb(toilet,0,.292,.014,.202,.192,.289,ceramic);
   soft(toilet,0,.166,.031,.224,.287,.33,.072,'#d6d9c7');
   soft(toilet,0,.418,.009,.427,.062,.565,.030,'#e4e0cd');
@@ -913,7 +916,7 @@ export function buildHomeFurniture(k, register) {
   soft(toilet,0,.559,-.253,.437,.407,.157,.042,'#dee3d1');
   soft(toilet,0,.773,-.250,.448,.045,.172,.020,ceramic);
   box(toilet,.193,.672,-.183,.044,.021,.036,chrome);
-  const veranda=furniture('engawa','chair','缘侧坐垫',-7.73,16.54,[-7.00,16.54,.437],['sit','rest'],'balcony/chair',[0,.208,.012],0,.437);
+  const veranda=furniture('engawa','chair',-7.73,16.54,[-7.00,16.54,.437],['sit','rest'],'balcony/chair',[0,.208,.012],0,.437);
   for(const x of [-.267,.267])box(veranda,x,.036,0,.053,.072,.494,'#836447');
   soft(veranda,0,.085,0,.742,.066,.606,.022,'#b08b65');
   soft(veranda,0,.161,0,.669,.109,.546,.046,'#597377');
@@ -923,7 +926,7 @@ export function buildHomeFurniture(k, register) {
   soft(veranda,-.105,.36,-.228,.286,.251,.081,.039,redCheck).rotation.x=-.14;
   book(veranda,.468,.010,.019,.183,.025,.208,'#936955');
   book(veranda,.464,.036,.024,.157,.019,.172,'#bfbb96');
-  const pot=furniture('engawa','plant','廊下的山茶',-2.62,16.63,[-3.28,16.53,.437],['water','look'],'balcony/plant',[0,.599,0],0,.437);
+  const pot=furniture('engawa','plant',-2.62,16.63,[-3.28,16.53,.437],['water','look'],'balcony/plant',[0,.599,0],0,.437);
   plant(pot,0,0,0,1.04,true);bowl(pot,-.279,.007,.08,.113,'#7c9897');
   return createFurnitureVisuals({tvScreen:display,laptopScreen,lampShade:bedsideShade,lampGlow:bedsideGlow,washerIndicators});
 }

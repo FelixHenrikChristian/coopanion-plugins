@@ -1,12 +1,12 @@
 // Semantic stations measured from the approved shops. No renderer or host imports.
 export const commerceInventory=[
   {id:'shop.entrance',room:'shop',building:'shop',label:'雨音便利店',actions:['visit','shop','sell'],anchor:[.525,1.45,.62],approach:[.525,.339,-.15]},
-  {id:'shop.counter',room:'shop',building:'shop',label:'便利店收银台',actions:['buy','sell','visit'],anchor:[1.31,1.265,-1.78],approach:[.54,.339,-1.78]},
-  {id:'shop.snacks',room:'shop',building:'shop',label:'零食与点心货架',actions:['shop'],anchor:[-2.77,1.22,-1.08],approach:[-2.65,.339,-1.75]},
-  {id:'shop.drinks',room:'shop',building:'shop',label:'冷藏饮料柜',actions:['shop'],anchor:[.52,1.48,-4.03],approach:[.22,.339,-3.34]},
+  {id:'shop.counter',room:'shop',building:'shop',label:'收银台',actions:['buy','sell','visit'],anchor:[1.31,1.265,-1.78],approach:[.54,.339,-1.78]},
+  {id:'shop.snacks',room:'shop',building:'shop',label:'零食架',actions:['shop'],anchor:[-2.77,1.22,-1.08],approach:[-2.65,.339,-1.75]},
+  {id:'shop.drinks',room:'shop',building:'shop',label:'饮料柜',actions:['shop'],anchor:[.52,1.48,-4.03],approach:[.22,.339,-3.34]},
   {id:'teahouse.menu',room:'teahouse',building:'teahouse',label:'灯乃庭茶房',actions:['orderTea','visit'],anchor:[-8.94,1.256,-.09],approach:[-7.34,.5235,-.34]},
-  {id:'teahouse.cushion.front',room:'teahouse',building:'teahouse',label:'茶房窗边坐垫',actions:['sit','orderTea'],anchor:[-7.64,.6175,-1.06],approach:[-7.39,.5235,-.76]},
-  {id:'teahouse.cushion.back',room:'teahouse',building:'teahouse',label:'茶房里侧坐垫',actions:['sit','orderTea'],anchor:[-7.64,.6175,-2.33],approach:[-7.53,.5235,-2.79]}
+  {id:'teahouse.cushion.front',room:'teahouse',building:'teahouse',label:'窗边坐垫',actions:['sit','orderTea'],anchor:[-7.64,.6175,-1.06],approach:[-7.39,.5235,-.76]},
+  {id:'teahouse.cushion.back',room:'teahouse',building:'teahouse',label:'里侧坐垫',actions:['sit','orderTea'],anchor:[-7.64,.6175,-2.33],approach:[-7.53,.5235,-2.79]}
 ];
 export function registerCommerceItem(register,id,object){
   const item=commerceInventory.find(item=>item.id===id);if(!item)throw Error('Unknown commerce station');

@@ -12,6 +12,27 @@ test('catalog covers 32 home furniture, 7 shop points and 8 plots with truthful 
   assert.throws(()=>life.command({itemId:'plot-1',actionId:'sell'}),/暂不支持/);
 });
 
+test('upgrading refreshes furniture names on saved and queued activities without restarting them',()=>{
+  const previousLayout=structuredClone(layout);
+  previousLayout.items.find(item=>item.id==='bedroom.bed').label='桦木床与棉绗被';
+  previousLayout.items.find(item=>item.id==='living.sofa').label='榉木扶手双人沙发';
+  let now=Date.UTC(2026,0,2,7);
+  const previous=new HomeLife({layout:previousLayout,clock:()=>now});
+  previous.settings({autonomy:false});
+  const bed=previous.command({itemId:'bedroom.bed',actionId:'sleep'}).current;
+  const sofa=previous.command({itemId:'living.sofa',actionId:'sit',enqueue:true}).queue[0];
+  const upgraded=new HomeLife({layout,state:previous.export(),clock:()=>now});
+  const current=upgraded.snapshot().current;
+  assert.equal(current.id,bed.id);
+  assert.equal(current.endsAt,bed.endsAt);
+  assert.match(current.label,/^床 · /);
+  now=bed.endsAt+1;
+  const next=upgraded.advance();
+  assert.equal(next.current.id,sofa.id);
+  assert.match(next.current.label,/^沙发 · /);
+  assert.equal(next.items['bedroom.bed'].uses,1);
+});
+
 test('every approved action is reachable; arrival is distinct from completion',()=>{
   const f=fixture();f.life.settings({autonomy:false});let count=0;
   for(const item of f.life.catalog)for(const action of item.actions){

@@ -52,6 +52,7 @@ async function verifyPostcard({ fixture, page, clickItem, until, view, painted, 
 
 export async function verifyBrowserLife({ fixture, page, root, canvas, view, painted, shot, markerPixels, report, postcardOnly = false }) {
   const geometry = createNavigationQuery(getNavigationData());
+  const { items } = await fixture.invoke('catalog');
   async function sync(state) {
     await page.waitForFunction(({ revision, now }) => {
       const life = window.__homeHarness.panel.getLifeState();
@@ -104,6 +105,7 @@ export async function verifyBrowserLife({ fixture, page, root, canvas, view, pai
     await canvas.click({ position: point });
     const button = root.locator(`[data-testid="home-action"][data-item-id="${itemId}"][data-action-id="${actionId}"]`);
     await button.waitFor({ state: 'visible' });
+    assert.equal(await root.locator('.coo-home-menu-head strong').textContent(), items.find(item => item.id === itemId).label);
     assert.equal(fixture.snapshot().life.current?.id, previous, 'Opening a menu must not begin an action');
     await button.click();
     await page.waitForFunction(({ itemId, actionId }) => {

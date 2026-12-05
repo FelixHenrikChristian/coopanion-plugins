@@ -1,5 +1,9 @@
 # Changes
 
+## 0.8.1 — 家具名称
+
+- 家具在菜单和任务提示里使用日常叫法，例如床、沙发、书桌。同类家具需要区分时，名称会带上房间或位置。
+
 ## 0.8.0 — 晚间相约与街角明信片
 
 - Coo can invite you to watch TV from desktop chat on a quiet evening. Accepting sends Coo to the living-room sofa. Declining leaves the evening free.

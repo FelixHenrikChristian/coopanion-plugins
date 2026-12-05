@@ -52,78 +52,78 @@
 
 | ID | 名称 | 预留动作 |
 | --- | --- | --- |
-| `living.sofa` | 榉木扶手双人沙发 | 坐下（`sit`）、小睡（`nap`）、看电视（`tv`）、使用手机（`phone`） |
-| `living.rug` | 棉织暖桌敷垫 | 坐下（`sit`）、休息（`rest`） |
-| `living.coffeeTable` | 被炉与煎茶 | 喝茶饮水（`drink`）、阅读（`read`） |
-| `living.console` | 双面桦木影音柜 | 查看（`inspect`） |
-| `living.tv` | 独立电视机 | 看电视（`tv`）、开关（`toggle`） |
-| `living.shelf` | 唱片与窗边文库 | 阅读（`read`） |
-| `living.water` | 玻璃饮水机 | 饮水（`drink`） |
+| `living.sofa` | 沙发 | 坐下（`sit`）、小睡（`nap`）、看电视（`tv`）、使用手机（`phone`） |
+| `living.rug` | 地垫 | 坐下（`sit`）、休息（`rest`） |
+| `living.coffeeTable` | 暖桌 | 喝茶饮水（`drink`）、阅读（`read`） |
+| `living.console` | 电视柜 | 查看（`inspect`） |
+| `living.tv` | 电视 | 看电视（`tv`）、开关（`toggle`） |
+| `living.shelf` | 客厅书架 | 阅读（`read`） |
+| `living.water` | 饮水机 | 饮水（`drink`） |
 
 ### 卧室 · 4 处
 
 | ID | 名称 | 预留动作 |
 | --- | --- | --- |
-| `bedroom.bed` | 桦木床与棉绗被 | 睡觉（`sleep`）、小睡（`nap`） |
-| `bedroom.bedside` | 床头文库与纸灯 | 阅读（`read`）、开关灯（`toggle`） |
-| `bedroom.wardrobe` | 杉木推拉衣柜 | 换装（`dress`）、打开（`open`） |
-| `bedroom.window` | 窗边一枝花 | 观赏（`look`）、休息（`rest`） |
+| `bedroom.bed` | 床 | 睡觉（`sleep`）、小睡（`nap`） |
+| `bedroom.bedside` | 床头柜 | 阅读（`read`）、开关灯（`toggle`） |
+| `bedroom.wardrobe` | 衣柜 | 换装（`dress`）、打开（`open`） |
+| `bedroom.window` | 盆花 | 观赏（`look`）、休息（`rest`） |
 
 ### 餐厅 · 2 处
 
 | ID | 名称 | 预留动作 |
 | --- | --- | --- |
-| `dining.dining` | 四人橡木餐桌 | 坐下（`sit`）、免费简餐（`eat`）、饮水（`drink`）、吃喝背包食品（`consume`） |
-| `dining.teaCabinet` | 篱木茶水柜 | 沏茶（`tea`）、查看（`inspect`） |
+| `dining.dining` | 餐桌 | 坐下（`sit`）、免费简餐（`eat`）、饮水（`drink`）、吃喝背包食品（`consume`） |
+| `dining.teaCabinet` | 茶水柜 | 沏茶（`tea`）、查看（`inspect`） |
 
 ### 厨房 · 5 处
 
 | ID | 名称 | 预留动作 |
 | --- | --- | --- |
-| `kitchen.fridge` | 双门冰箱 | 打开（`open`）、进食（`eat`）、吃零食（`snack`） |
-| `kitchen.sink` | 不锈钢洗涤台 | 清洗（`wash`）、饮水（`drink`） |
-| `kitchen.stove` | 双口灶与汤锅 | 做饭（`cook`）、加热（`heat`） |
-| `kitchen.pantry` | 调味料架 | 查看（`inspect`） |
-| `kitchen.prepCart` | 木质备菜推车 | 查看（`inspect`）、备菜做饭（`cook`） |
+| `kitchen.fridge` | 冰箱 | 打开（`open`）、进食（`eat`）、吃零食（`snack`） |
+| `kitchen.sink` | 水槽 | 清洗（`wash`）、饮水（`drink`） |
+| `kitchen.stove` | 灶台 | 做饭（`cook`）、加热（`heat`） |
+| `kitchen.pantry` | 调料架 | 查看（`inspect`） |
+| `kitchen.prepCart` | 备菜台 | 查看（`inspect`）、备菜做饭（`cook`） |
 
 ### 玄关与家政区 · 4 处
 
 | ID | 名称 | 预留动作 |
 | --- | --- | --- |
-| `genkan.shoe` | 玄关鞋柜 | 更换穿着（`dress`）、打开（`open`） |
-| `genkan.slippers` | 待客布拖鞋 | 穿上（`wear`） |
-| `genkan.umbrella` | 伞篓 | 取用（`take`）、收纳（`store`） |
-| `genkan.washer` | 家政洗衣机 | 洗衣（`laundry`）、打开（`open`） |
+| `genkan.shoe` | 鞋柜 | 更换穿着（`dress`）、打开（`open`） |
+| `genkan.slippers` | 拖鞋 | 穿上（`wear`） |
+| `genkan.umbrella` | 伞架 | 取用（`take`）、收纳（`store`） |
+| `genkan.washer` | 洗衣机 | 洗衣（`laundry`）、打开（`open`） |
 
 ### 走廊 · 2 处
 
 | ID | 名称 | 预留动作 |
 | --- | --- | --- |
-| `corridor.gallery` | 走廊边柜与南天插花 | 观赏（`look`） |
-| `corridor.ficus` | 窗边的伞叶榕 | 浇水（`water`）、观赏（`look`） |
+| `corridor.gallery` | 挂画 | 观赏（`look`） |
+| `corridor.ficus` | 榕树 | 浇水（`water`）、观赏（`look`） |
 
 ### 书房 · 3 处
 
 | ID | 名称 | 预留动作 |
 | --- | --- | --- |
-| `study.desk` | 窗边的绘图与刻印书桌 | 书桌活动（`desk`）、阅读（`read`）、绘画（`draw`） |
-| `study.laptop` | 便携电脑 | 书桌活动（`desk`）、打字（`type`）、开关（`toggle`） |
-| `study.books` | 书斋的书与杂志 | 阅读（`read`） |
+| `study.desk` | 书桌 | 看电脑（`desk`）、阅读（`read`）、绘画（`draw`） |
+| `study.laptop` | 电脑 | 看电脑（`desk`）、打字（`type`）、开关（`toggle`） |
+| `study.books` | 书房书架 | 阅读（`read`） |
 
 ### 浴室 · 3 处
 
 | ID | 名称 | 预留动作 |
 | --- | --- | --- |
-| `bathroom.shower` | 嵌入式浴缸与花洒 | 淋浴（`shower`）、泡澡（`bath`） |
+| `bathroom.shower` | 浴缸 | 淋浴（`shower`）、泡澡（`bath`） |
 | `bathroom.sink` | 洗手盆 | 清洗（`wash`）、刷牙（`brush`） |
-| `bathroom.toilet` | 坐便器 | 如厕（`toilet`） |
+| `bathroom.toilet` | 马桶 | 如厕（`toilet`） |
 
 ### 缘侧 · 2 处
 
 | ID | 名称 | 预留动作 |
 | --- | --- | --- |
-| `engawa.chair` | 缘侧坐垫 | 坐下（`sit`）、休息（`rest`） |
-| `engawa.plant` | 廊下的山茶 | 浇水（`water`）、观赏（`look`） |
+| `engawa.chair` | 矮椅 | 坐下（`sit`）、休息（`rest`） |
+| `engawa.plant` | 山茶花 | 浇水（`water`）、观赏（`look`） |
 
 ### 菜田 · 8 畦
 

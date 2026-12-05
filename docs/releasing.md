@@ -8,6 +8,8 @@
 
 **截图隐身例外**：`cortico-world-capture-guard` 仅保留个人本地自用，停止公开发布、市场同步和解封申请。包清单设为 `private: true`，共享 `pack:all` 会跳过它；需要本地安装包时可在该包目录手动执行 `npm pack --ignore-scripts`。历史公开版本保留为存档。官方原生功能或正式接口的请求见 [Coopanion #723](https://github.com/Pal-AI-Lab/Coopanion/issues/723)。以下公开发布步骤仅适用于仍公开维护的插件。
 
+coo 家园在 0.x 阶段按改动范围编号。家具改名、交互修正、性能优化等兼容调整递增末位，例如从 `0.8.0` 到 `0.8.1`。同一阶段的小改动可以合并发布。加入一组完整的新玩法，或引入需要用户迁移的变更时，再递增中间一位。
+
 1. 明确本次发布哪个插件，更新它自己的版本和 CHANGELOG。
 2. 执行根目录的 describe、check、test 和 pack:check。
 3. 执行 `npm run pack:all`，检查 dist 内的真实归档内容。不要上传部署配置、个人资源、密钥、日志或运行库。
