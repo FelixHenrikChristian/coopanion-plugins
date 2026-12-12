@@ -6,11 +6,12 @@ import * as THREE from 'three';
 const groups={
   'bedroom.bed':{
     original:'c49a85 bdc5b1 ad8d70 bfa180',
+    default:'c49a85 7c8668 825232 ad7249',
     indigo:'354d68 587d95 805939 9c734e',camellia:'923938 b64943 8e4d31 b06b47'
   },
   'living.sofa':{
     original:'a8ac8c b5b79c c98968 d9b08a a98566 957251 bb9876',
-    default:'d4a067 e8bd82 963e32 e9b87a 9c6648 75432c b88053',
+    default:'c08245 e3b46e a23f2a e9b777 765133 673621 a7673e',
     sage:'577964 789680 d5b665 f6dfa9 94664b 865944 b98763',
     persimmon:'b94f36 d36b39 36606a 7baba3 76412f 633e35 965137'
   },

@@ -35,6 +35,12 @@ export function createHomeView({camera,controls,shell,commercialShells=[],button
     let changed=false;
     for(const current of [{...shell,id:'home'},...commercialShells]){
     const effectiveMode=mode==='cutaway'&&current.id!==activeBuilding?'exterior':mode;
+    if(current.sills){
+      const show=effectiveMode==='cutaway';
+      if(current.sills.userData.homeVisible!==show)changed=true;
+      current.sills.userData.homeVisible=show;
+      current.sills.visible=show&&(current.sills.userData.assemblyVisible??true);
+    }
     for(const wall of current.walls){
       let show=effectiveMode==='exterior'||effectiveMode==='walls';
       if(effectiveMode==='cutaway'){

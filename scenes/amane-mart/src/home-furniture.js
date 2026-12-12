@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import {finishKitchen,finishEntry,finishBath,finishTeaCorner} from './domestic-details.js';
+import {akari,apricotQuilt,autumnReeds,brocade,moonScreen,oatmeal,pillow} from './home-crafts.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import {createFurnitureVisuals} from './furniture-visuals.js';
 import {inventory} from './navigation-inventory.js';
@@ -29,11 +31,11 @@ export function buildHomeFurniture(k, register) {
   function geo(key,make){if(!cache.has(key))cache.set(key,make());return cache.get(key);}
   function soft(g,x,y,z,w,h,d,r,c,opts={}){
     const bevel=Math.min(w/2.01,h/2.01,d/2.01,r);
-    const shape=geo(['round',w,h,d,bevel].join(','),()=>new RoundedBoxGeometry(w,h,d,2,bevel));
+    const shape=geo(['round',w,h,d,bevel].join(','),()=>new RoundedBoxGeometry(w,h,d,Math.max(w,h,d)>.50?2:1,bevel));
     return add(g,shape,typeof c==='string'?k.mat(c,opts):c,x,y,z);
   }
   function orb(g,x,y,z,w,h,d,c){
-    const m=add(g,geo('orb',()=>new THREE.SphereGeometry(1,16,10)),k.mat(c),x,y,z);
+    const m=add(g,geo('orb',()=>new THREE.SphereGeometry(1,10,7)),k.mat(c),x,y,z);
     m.scale.set(w,h,d);return m;
   }
   function rod(g,from,to,r,c){
@@ -162,7 +164,8 @@ export function buildHomeFurniture(k, register) {
   function led(g,x,y,z,w,c){
     box(g,x,y,z,w,.012,.009,c,{emissive:c,intensity:1.14});
   }
-  const greenCheck=cloth('mustard pinstripe','#d8a651','#e8bf6c','#b99255');
+  const indigoSilk=tex('indigo waves',320,320,brocade);
+  const umeSilk=tex('ume silk',320,320,(c,w,h)=>brocade(c,w,h,true));
   const redCheck=cloth('coral pinstripe','#e67d70','#f19e83','#d16b66');
   const blueCheck=cloth('midnight windowpane','#465d71','#91a4ad','#738c9c');
   // A sewn border and large spaced sashiko fans remain legible at dollhouse scale.
@@ -204,16 +207,16 @@ export function buildHomeFurniture(k, register) {
   }
   function kotatsuSkirt(g){
     const positions=[],uv=[],ix=[],segments=96;
-    const profile=[[.312,.552,.285],[.301,.602,.324],[.244,.635,.37],[.149,.692,.438],[.084,.739,.478],[.049,.765,.50]];
+    const profile=[[.312,.552,.285],[.301,.602,.324],[.244,.635,.37],[.149,.692,.438],[.084,.739,.478],[.028,.770,.50]];
     for(let j=0;j<profile.length;j++){
       const [height,hx,hz]=profile[j],drop=j/(profile.length-1);
       for(let i=0;i<=segments;i++){
         const a=i/segments*Math.PI*2,cs=Math.cos(a),sn=Math.sin(a);
         // A superellipse with a gentle radial pleat drapes over all four corners.
         const fold=(.5+.5*Math.sin(a*18+.35*Math.sin(a*5)))*drop;
-        positions.push(Math.sign(cs)*Math.pow(Math.abs(cs),.42)*(hx+.019*fold),
-          height+.026*fold+drop*.006*Math.sin(a*7),
-          Math.sign(sn)*Math.pow(Math.abs(sn),.42)*(hz+.022*fold));
+        positions.push(Math.sign(cs)*Math.pow(Math.abs(cs),.42)*(hx+.046*fold),
+          height+.012*fold+drop*.005*Math.sin(a*7),
+          Math.sign(sn)*Math.pow(Math.abs(sn),.42)*(hz+.045*fold));
         uv.push(i/segments*4,1-drop);
         if(i<segments&&j<profile.length-1){
           const p=j*(segments+1)+i,n=p+segments+1;
@@ -246,29 +249,40 @@ export function buildHomeFurniture(k, register) {
     soft(sofa,i*.474,.398,-.068,.927,.162,.61,.07,'#b5b79c');
     for(const z of [-.267,.234])box(sofa,i*.987,.465,z,.056,.397,.058,'#8f7054');
     soft(sofa,i*.990,.660,-.012,.107,.062,.736,.028,'#bb9876');
-    const p=soft(sofa,i*.662,.617,.095,i>0?.360:.405,i>0?.329:.277,.152,.058,i>0?redCheck:greenCheck);
-    p.rotation.set(-.21,0,i*.15);
+    const p=pillow(sofa,i>0?indigoSilk:umeSilk,.425,.396,.119,i*.666,.637,.071);
+    p.rotation.set(-.31,-i*.31,i*.12);
   }
   // A loose knitted throw over the back; matching piping below the two seat cushions.
   for(const s of [-1,1]){
     rod(sofa,[s*.055,.413,-.376],[s*.89,.413,-.376],.006,'#d9b08a');
     for(let n=0;n<3;n++)orb(sofa,s*(.234+n*.224),.719,.184,.016,.016,.012,'#c98968');
   }
-  // The blanket wraps the far arm and falls behind the seat, visible from the garden.
-  soft(sofa,.596,.875,.315,.391,.033,.255,.015,'#c98968');
-  soft(sofa,.596,.696,.449,.391,.339,.032,.014,'#c98968');
-  for(let n=0;n<7;n++)box(sofa,.433+n*.053,.511,.450,.014,.062,.018,'#d9b08a');
+  // A woven throw folds over the upper rail.
+  const wrap=new THREE.PlaneGeometry(1,1,16,22),wp=wrap.attributes.position;
+  const blanket=tex('woven persimmon throw',160,320,(c,w,h)=>{
+    c.fillStyle='#a6432c';c.fillRect(0,0,w,h);
+    for(let j=0;j<160;j+=4){c.fillStyle='rgba(255,200,148,.26)';c.fillRect(j,0,1,h);}
+    for(const y of [6,14,34,39,274,282,302,308]){c.fillStyle='#e3ae70';c.fillRect(0,y,w,3);}
+  });
+  for(let n=0;n<wp.count;n++){
+    const u=wp.getX(n),v=.5-wp.getY(n),arc=Math.PI*THREE.MathUtils.clamp((v-.24)/.35,0,1);
+    const a=.55+u*.473+.021*Math.sin(v*5),fold=.007*Math.cos(17*u);
+    wp.setXYZ(n,a,.859+.058*Math.sin(arc)-Math.max(.24-v,v-.59,0)*.98+fold,.288-.153*Math.cos(arc)-fold*2);
+  }
+  wrap.computeVertexNormals();
+  add(sofa,wrap,new THREE.MeshStandardMaterial({map:blanket,roughness:1,side:THREE.DoubleSide}),0,0,0);
+  for(let n=0;n<8;n++)box(sofa,.322+n*.060,.432,.442,.012,.058,.013,'#e9bb7d');
   const rug=furniture('living','rug',-7.43,9.80,[-6.30,9.90],['sit','rest'],'living/rug',[.93,.022,.33]);
   soft(rug,0,.011,0,2.64,.022,1.73,.01,'#596973');
-  const rugArt=tex('woven cotton runner',512,320,(c,w,h)=>{
-    c.fillStyle='#c8ab8c';c.fillRect(0,0,w,h);
-    for(const edge of [0,w-70]){
-      c.fillStyle='#a38f78';c.fillRect(edge,0,70,h);
-      for(const x of [edge+9,edge+17,edge+55]){c.fillStyle='#e4cfad';c.fillRect(x,0,3,h);}
-    }
-    for(let y=0;y<h;y+=3){c.fillStyle=y%2?'rgba(255,244,216,.25)':'rgba(82,68,59,.15)';c.fillRect(0,y,w,1);}
-  });
+  const rugArt=tex('woven cotton runner',760,480,oatmeal);
+  for(const s of [-1,1])for(let i=0;i<39;i++){
+    const end=box(rug,s*1.331,.010,i*.043-.816,.054+.018*Math.cos(i*1.8),.008,.014,'#e6cfac');
+    end.rotation.y=.09*Math.sin(i*2.7);
+  }
   surface(rug,rugArt,0,.023,0,2.606,1.70,0,true);
+  const zabuton=pillow(rug,indigoSilk,.445,.478,.045,1.049,.066,-.227);
+  zabuton.rotation.order='YXZ';zabuton.rotation.x=-Math.PI/2;zabuton.rotation.y=-.103;
+  orb(rug,1.049,.111,-.227,.012,.004,.012,'#b5985b');
   const coffee=furniture('living','coffeeTable',-7.17,9.88,[-6.20,9.72],['drink','read'],null,[0,.384,.06],across);
   legs(coffee,0,0,.89,.445,.320,oak,.029);
   kotatsuSkirt(coffee);
@@ -300,11 +314,17 @@ export function buildHomeFurniture(k, register) {
   // with paper inserts, shallow shadow gaps and one ledge for a ceramic bud vase.
   box(media,0,.695,-.178,1.826,1.347,.061,'#806248');
   box(media,0,1.388,-.172,1.860,.050,.100,'#b4906c');
+  const screen=tex('gold leaf · autumn reeds',840,420,autumnReeds);
+  box(media,0,.902,-.213,1.737,.882,.018,'#553729');
+  surface(media,screen,0,.905,-.225,1.648,.800,Math.PI,false,.22);
+  for(const x of [-.838,-.423,0,.423,.838])box(media,x,.905,-.229,.015,.844,.017,'#654434');
+  for(const y of [.494,1.316])box(media,0,y,-.232,1.68,.013,.017,'#e1b164');
+  for(let i=0;i<24;i++)box(media,(i-11.5)*.074,.219,-.221,.052,.318,.022,i%2?'#976246':'#93603d');
   for(const s of [-1,1]){
-    box(media,s*.455,.875,-.213,.824,.876,.017,'#d5be97');
-    for(const yy of [.484,.872,1.282])box(media,s*.455,yy,-.231,.828,.024,.020,'#a08360');
-    box(media,s*.455,.875,-.232,.024,.867,.021,'#aa8b67');
+    box(media,s*1.036,.269,0,.044,.347,.408,'#814e30');
+    box(media,s*.949,.247,-.184,.155,.308,.024,'#87533a');
   }
+  box(media,0,.43,.141,1.98,.009,.024,'#fad187',{emissive:'#ffb050',intensity:.93});
   box(media,0,.411,-.252,1.880,.047,.153,'#ae8b68');
   bowl(media,-.587,.439,-.254,.080,'#718c83');
   const tv=furniture('living','tv',-5.30,9.91,[-6.00,9.67],['tv','toggle'],'living/tv',[0,1.05,.091],across);
@@ -341,13 +361,24 @@ export function buildHomeFurniture(k, register) {
   cyl(water,0,.865,0,.126,.135,.28,'#a2c1c5',{segments:16,roughness:.30});
   cyl(water,0,.722,0,.137,.144,.038,'#678993',{segments:16});
   box(water,0,.62,-.197,.049,.044,.066,'#bc8b70');cup(water,0,.453,-.176,'#dfdbc4',.56);
-  const lightX=-1.245,lightZ=.038;
-  cyl(sofa,lightX,.023,lightZ,.126,.135,.046,steel,{segments:24});
-  rod(sofa,[lightX,.037,lightZ],[lightX,1.163,lightZ],.016,steel);
-  cyl(sofa,lightX,1.188,lightZ,.071,.029,.063,brass,{segments:16});
-  const globe=add(sofa,geo('opal globe',()=>new THREE.SphereGeometry(.119,22,14)),k.mat('#ffecc5',{emissive:'#ffd59d',intensity:.68}),lightX,1.286,lightZ);
-  globe.scale.set(1,1.16,1);
-  k.glow(sofa,lightX,1.286,lightZ,'#ffc586',.46,.16);
+  for(const dz of [-.177,.177]){
+    box(water,0,.254,dz,.352,.376,.021,'#67432f');
+    for(let i=-3;i<=3;i++)box(water,i*.044,.25,dz*1.083,.029,.348,.017,'#b08455');
+  }
+  for(const s of [-1,1])box(water,s*.19,.368,0,.025,.672,.36,'#865737');
+  box(water,0,.038,0,.412,.061,.396,'#604132');
+  for(const y of [.741,.936,.968])cyl(water,0,y,0,.137,.137,.012,'#849da9',{segments:16});
+  cyl(water,0,1.01,0,.112,.133,.032,'#7e9698',{segments:16});
+  // Spun bamboo tripod beside the sofa. A second smaller shade lights the
+  // window seat without obstructing the sightline through the glass.
+  const lightX=1.37,lightZ=-.016;
+  cyl(sofa,lightX,.032,lightZ,.144,.166,.064,'#53372e',{segments:24});
+  for(const a of [0,2.094,4.189]){
+    rod(sofa,[lightX+.130*Math.cos(a),.054,lightZ+.130*Math.sin(a)],[lightX,.966,lightZ],.016,'#784831');
+  }
+  cyl(sofa,lightX,.920,lightZ,.04,.027,.118,brass);
+  akari(k,sofa,lightX,1.27,lightZ,.225,.61);
+  for(const h of [.254,.307,.345])box(sofa,0,h,-.409,2.083,.019,.017,'#693c27');
 
   const bed=furniture('bedroom','bed',-7.93,14.54,[-6.76,14.27],['sleep','nap'],'her_room/bed',[0,.488,.17]);
   legs(bed,0,0,1.43,1.97,.223,'#816b57',.053);
@@ -355,61 +386,53 @@ export function buildHomeFurniture(k, register) {
   soft(bed,0,.375,0,1.61,.238,2.049,.083,'#eee4d2');
   // Eight hand- pinched tufts interrupt the high loft of the kakebuton.
   // The continuously curved surface carries its printed border over the foot.
-  const duvetGeo=new THREE.PlaneGeometry(1,1,36,40);
+  const duvetGeo=new THREE.PlaneGeometry(1,1,56,52);
   const vertices=duvetGeo.attributes.position;
   for(let i=0;i<vertices.count;i++){
-    const x=vertices.getX(i)*1.69,z=.246-vertices.getY(i)*1.55;
-    const side=Math.pow(Math.abs(x)/.845,4),foot=Math.max(0,(z-.744)/.277);
-    let y=.645-.099*side-.085*foot*foot+.012*Math.cos(x*11+z*1.7);
-    for(const col of [-.56,-.19,.19,.56])for(const row of [.012,.546])
-      y-=.050*Math.exp(-((x-col)**2/.0042+(z-row)**2/.012));
+    const u=2*vertices.getX(i),v=.5-vertices.getY(i);
+    const side=Math.max(0,(Math.abs(u)-.78)/.22),foot=Math.max(0,(v-.815)/.185);
+    const x=.923*u-.060*Math.sign(u)*side*side;
+    const z=-.51+v*1.69-.103*foot*foot;
+    let y=.669-.238*side*side-.254*foot*foot+.162*side*side*foot*foot;
+    y+=.012*Math.cos(x*11+z*1.7)+.008*Math.sin(16*z+u*3);
+    y-=.011*side*Math.cos(35*v)+.016*foot*Math.cos(19*u);
+    for(const col of [-.55,-.18,.18,.55])for(const row of [.016,.516])
+      y-=.044*Math.exp(-((x-col)**2/.0065+(z-row)**2/.009));
     vertices.setXYZ(i,x,y,z);
   }
   vertices.needsUpdate=true;duvetGeo.computeVertexNormals();
-  const duvetMap=tex('apricot hinoki quilt',512,640,(c,w,h)=>{
-    c.fillStyle='#d58e6f';c.fillRect(0,0,w,h);
-    // White ume blossom sprays and a stitched hem on the standard quilt.
-    c.strokeStyle='#904638';c.lineWidth=5;c.lineCap='round';
-    for(const [x,y,flip] of [[0,456,1],[512,328,-1]]){
-      c.save();c.translate(x,y);c.scale(flip,1);
-      for(let j=0;j<3;j++){
-        c.beginPath();c.moveTo(-24,0);c.quadraticCurveTo(89,-78,36+j*60,-142+j*50);c.stroke();
-        for(let i=0;i<4;i++){
-          const xx=32+j*58+(i%2)*24-18,yy=-146+j*50+i*17;
-          c.fillStyle=(i+j)%3?'#ffe0b1':'#ffefda';
-          for(let b=0;b<5;b++){
-            const a=b*1.2566;c.beginPath();c.arc(xx+Math.sin(a)*8,yy+Math.cos(a)*8,6.55,0,Math.PI*2);c.fill();
-          }
-          c.fillStyle='#c86a36';c.beginPath();c.arc(xx,yy,4,0,Math.PI*2);c.fill();
-        }
-      }
-      c.restore();
-    }
-    c.strokeStyle='rgba(254,223,179,.52)';c.lineWidth=2;c.setLineDash([7,4]);
-    for(let n=-5;n<11;n++){
-      c.beginPath();c.moveTo(n*76,0);c.lineTo(n*76+h*.65,h);c.stroke();
-      c.beginPath();c.moveTo(n*76,0);c.lineTo(n*76-h*.65,h);c.stroke();
-    }
-    c.setLineDash([]);c.fillStyle='#915e51';c.fillRect(0,h*.78,w,h*.22);
-    c.fillStyle='#f0d8b9';c.fillRect(0,h*.801,w,7);c.fillRect(0,h*.952,w,5);
-    for(let i=-1;i<12;i++){
-      c.fillStyle='#d6ac8c';c.beginPath();c.moveTo(i*49,h*.88);c.lineTo(i*49+16,h*.836);c.lineTo(i*49+32,h*.88);c.lineTo(i*49+16,h*.924);c.closePath();c.fill();
-    }
-  });
+  const duvetMap=tex('apricot hinoki quilt',720,720,apricotQuilt);
   const duvet=add(bed,duvetGeo,new THREE.MeshStandardMaterial({map:duvetMap,roughness:1,side:THREE.DoubleSide}),0,0,0);
   duvet.name='kakebuton';
-  for(const side of [-1,1])soft(bed,side*.814,.499,.253,.078,.135,1.41,.038,'#c49a85');
-  soft(bed,0,.643,-.415,1.645,.046,.203,.022,'#f0e6d2').rotation.z=.006;
-  for(const s of [-1,1]){
-    const pillow=soft(bed,s*.397,.542,-.747,.687,.175,.392,.081,'#f0e8d5');
-    pillow.rotation.y=s*.041;
-    soft(bed,s*.397+s*.235,.599,-.752,.057,.045,.314,.018,'#bdc5b1').rotation.y=s*.041;
+  // A curved fold of unbleached cotton follows the upper seam.
+  const collar=new THREE.PlaneGeometry(1,1,38,8);
+  const seam=collar.attributes.position;
+  for(let i=0;i<seam.count;i++){
+    const u=2*seam.getX(i),v=seam.getY(i)*2,side=Math.max(0,(Math.abs(u)-.746)/.254);
+    seam.setXYZ(i,.934*u-.061*side*side*Math.sign(u),
+      .713+.010*Math.cos(10*u)-.221*side*side-.018*v*v,-.434-v*.121+.006*Math.cos(8*u));
   }
-  soft(bed,0,.581,-1.055,1.73,.548,.090,.040,'#ad8d70');
+  collar.computeVertexNormals();
+  const fold=add(bed,collar,k.mat('#f5e9ce'),0,0,0);fold.name='Linen turn-down';
+  for(const s of [-1,1]){
+    const pillow=soft(bed,s*.397,.568,-.747,.700,.196,.406,.091,'#f6eedb');
+    pillow.rotation.y=s*.041;
+    for(const d of [-.014,.014])soft(bed,s*.397+s*.235+d,.663,-.752,.012,.008,.282,.004,'#bdc5b1').rotation.y=s*.041;
+  }
+  soft(bed,0,.557,-1.055,1.73,.594,.090,.040,'#ad8d70');
   for(let i=0;i<10;i++)box(bed,-.715+i*.159,.60,-1.002,.040,.410,.014,'#bfa180');
+  moonScreen(k,bed);
   const bedside=furniture('bedroom','bedside',-6.76,13.45,[-6.62,13.93],['read','toggle'],'her_room/bedside',[0,.54,0]);
   legs(bedside,0,0,.345,.315,.13,walnut,.029);box(bedside,0,.286,0,.454,.329,.374,oak);
-  box(bedside,0,.314,.194,.394,.189,.015,maple);box(bedside,0,.33,.212,.098,.015,.027,brass);
+  box(bedside,0,.276,.194,.424,.305,.015,'#573825');
+  for(const y of [.202,.352]){
+    box(bedside,0,y,.204,.398,.137,.022,'#b97945');
+    cyl(bedside,0,y+.008,.22,.033,.033,.008,'#4e3225',{segments:16}).rotation.x=Math.PI/2;
+    const bail=add(bedside,geo('bronze bail',()=>new THREE.TorusGeometry(.025,.004,5,16)),k.mat(brass),0,y,.23);
+    bail.rotation.x=.26;
+    for(const x of [-.172,.172])box(bedside,x,y,.217,.014,.101,.006,'#7d482d');
+  }
+  box(bedside,0,.433,0,.485,.038,.416,'#815033');
   const lampX=-.082,lampZ=-.044;
   cyl(bedside,lampX,.472,lampZ,.087,.109,.034,'#594d44',{segments:15});
   rod(bedside,[lampX,.483,lampZ],[lampX,.558,lampZ],.016,'#736b56');
@@ -418,7 +441,7 @@ export function buildHomeFurniture(k, register) {
   const bedsideShade=add(bedside,shadeShape,k.mat('#ffe8bf',{emissive:'#ffd296',intensity:.70}),lampX,0,lampZ);
   for(const [r,y] of shadeProfile.slice(1,-1))cyl(bedside,lampX,y,lampZ,r+.001,r+.001,.0032,'#b09a7b',{segments:24});
   cyl(bedside,lampX,.839,lampZ,.048,.05,.009,'#7e6856',{segments:16});
-  const bedsideGlow=k.glow(bedside,lampX,.69,lampZ,'#ffd4a2',.47,.13);
+  const bedsideGlow=k.glow(bedside,lampX,.69,lampZ,'#ffad56',1.32,.42);
   book(bedside,.127,.454,.080,.108,.026,.16,'#758c91');book(bedside,.124,.482,.072,.105,.022,.15,'#c59776');
   box(bedside,.135,.503,.15,.021,.002,.037,'#aa725c');
   const ward=furniture('bedroom','wardrobe',-5.31,14.80,[-5.98,14.66],['dress','open'],'her_room/wardrobe',[0,1.04,.287],-Math.PI/2);
@@ -457,6 +480,13 @@ export function buildHomeFurniture(k, register) {
     box(ward,(i-5)*.105,.964,-.234,.082,1.665,.016,battenTones[i%battenTones.length]);
   }
   for(const y of [.105,1.823])box(ward,0,y,-.233,1.211,.050,.020,'#ac845f');
+  // A paired cherrywood inset and hand-forged corners finish the reverse too.
+  for(const h of [.187,.513,1.348,1.719])box(ward,0,h,-.251,1.172,.046,.026,walnutEdge);
+  for(const x of [-.548,0,.548])box(ward,x,.94,-.253,.033,1.643,.029,walnutEdge);
+  for(const x of [-.555,.555])for(const y of [.16,1.755]){
+    box(ward,x,y,-.273,.069,.092,.007,'#553724');
+    cyl(ward,x,y,-.278,.009,.009,.009,brass,{segments:8}).rotation.x=Math.PI/2;
+  }
   const window=furniture('bedroom','window',-8.51,15.76,[-8.14,15.80],['look','rest'],'her_room/window',[0,.657,0]);
   legs(window,0,0,.327,.275,.421,ash,.025);box(window,0,.43,0,.439,.035,.351,maple);plant(window,0,.45,0,.56,true);
 
@@ -473,14 +503,18 @@ export function buildHomeFurniture(k, register) {
         box(a,0,yy,sign*.113,.22,.011,.009,'#ab7547');
       }
     }
-    k.glow(a,0,.241,0,'#ffb761',.91,.30);
+    k.glow(a,0,.241,0,'#ffac4b',1.24,.43);
   }
   function stool(g,x,z,angle=0){
     const a=new THREE.Group();a.position.set(x,0,z);a.rotation.y=angle;g.add(a);
-    legs(a,0,0,.364,.36,.415,steel,.016);soft(a,0,.43,0,.435,.064,.421,.03,maple);
+    legs(a,0,0,.364,.36,.415,'#785034',.021);soft(a,0,.43,0,.435,.064,.421,.03,maple);
     soft(a,0,.48,0,.383,.062,.355,.029,'#477477');
-    for(const s of [-1,1])rod(a,[s*.176,.434,.16],[s*.182,.831,.205],.016,steel);
-    soft(a,0,.756,.204,.42,.165,.054,.025,maple).rotation.x=.08;
+    for(const s of [-1,1]){
+      rod(a,[s*.176,.434,.16],[s*.182,.831,.205],.021,'#704027');
+      rod(a,[s*.179,.163,-.178],[s*.179,.163,.178],.014,'#845734');
+    }
+    for(let i=-2;i<=2;i++)rod(a,[i*.055,.446,.176],[i*.056,.783,.205],.012,'#925c34');
+    soft(a,0,.796,.204,.422,.099,.054,.022,maple).rotation.x=.08;
   }
   const dining=furniture('dining','dining',-3.24,9.77,[-2.28,10.65],['sit','eat','drink','consume'],'kitchen/dining',[.387,.512,.69]);
   legs(dining,0,0,1.18,.65,.699,oak,.050);
@@ -731,7 +765,7 @@ export function buildHomeFurniture(k, register) {
     const sole=soft(shoes,x,y+.072,.061,.136,.082,.176,.038,row?'#aa8770':'#5b6c6b');
     sole.rotation.x=-.13;box(shoes,x,y+.122,.031,.068,.007,.012,cream);
   }
-  plant(shoes,-.31,.769,0,.45,true);
+  plant(shoes,-.214,.769,.047,.312,true);
   bowl(shoes,.302,.766,.013,.125,'#88a09a');
   // The mirror and canvas market bag sit on a rack fixed to the shoe cabinet.
   for(const x of [-.552,.552])box(shoes,x,1.126,-.176,.05,.89,.052,'#ad8058');
@@ -851,18 +885,25 @@ export function buildHomeFurniture(k, register) {
   cyl(fig,0,.439,0,.218,.218,.015,'#534d3d',{segments:20});
   const trunk=[[0,.44,0],[-.052,.81,.021],[.056,1.12,.018],[-.018,1.37,-.04]];
   k.line(fig,trunk,'#776348',.023);
-  // Facets meet along a raised midrib. The taper at the tip reads in silhouette.
-  const leafShape=new THREE.BufferGeometry();
-  leafShape.setAttribute('position',new THREE.Float32BufferAttribute([
-    0,0,0, -.12,.03,.14, 0,.065,.15, .12,.03,.14, 0,-.035,.35,
-  ],3));
-  leafShape.setIndex([0,1,2,0,2,3,1,4,2,2,4,3]);leafShape.computeVertexNormals();
-  for(let i=0;i<20;i++){
-    const a=i*2.40,h=.68+i*.035,reach=.19+.11*(.5+.5*Math.cos(i*1.8));
-    const start=[Math.sin(a)*reach,h+.08,Math.cos(a)*reach];
+  // Each bowed leaf folds along a central vein. Both faces are present so
+  // the ficus also reads from underneath, at a low camera angle.
+  const leafShape=new THREE.BufferGeometry(),points=[],triangles=[];
+  for(let i=0;i<=6;i++){
+    const t=i/6,w=.012+.082*Math.pow(Math.sin(t*Math.PI),.7);
+    const h=.096*Math.sin(t*Math.PI)-.115*t*t;
+    points.push(-w,h-w*.32,t*.301, 0,h,t*.301, w,h-w*.32,t*.301);
+    if(i===0)continue;
+    for(const j of [i*3-3,i*3-2])triangles.push(j,j+3,j+4,j,j+4,j+1);
+  }
+  leafShape.setAttribute('position',new THREE.Float32BufferAttribute(points.concat(points),3));
+  leafShape.setIndex([...triangles,...triangles.map(i=>i+points.length/3).reverse()]);leafShape.computeVertexNormals();
+  for(let i=0;i<26;i++){
+    const a=i*2.40,h=.68+i*.028,reach=.141+.057*Math.cos(i*1.8);
+    const start=[Math.sin(a)*reach,h+.068,Math.cos(a)*reach];
     rod(fig,[.018,h,0],start,.008,'#807754');
-    const leaf=add(fig,leafShape,k.mat(['#506e58','#6d875e','#859666'][i%3]),...start);
-    leaf.rotation.set(.04+.18*Math.cos(i),a,.19*Math.sin(i));leaf.scale.setScalar(.65+.22*(i%3));
+    const leaf=add(fig,leafShape,k.mat(['#315a46','#4b7852','#618453','#78934b'][i%4]),...start);
+    leaf.rotation.set(.03+.38*Math.cos(i),a,.31*Math.sin(i),'YXZ');
+    leaf.scale.setScalar(.73+.108*(i%3));
   }
 
   const desk=furniture('study','desk',.016,15.54,[-.10,14.43],['desk','read','draw'],'her_room/desk',[0,.51,.595],Math.PI);
@@ -905,6 +946,7 @@ export function buildHomeFurniture(k, register) {
   orb(desk,-.697,1.073,-.13,.022,.022,.024,coral);
   const shade=cyl(desk,-.505,1.213,-.084,.045,.084,.084,teal,{segments:18});
   shade.rotation.z=.26;
+  k.glow(desk,-.495,1.158,-.084,'#ffb957',.57,.38);
   const lampDisk=cyl(desk,-.495,1.172,-.084,.079,.079,.010,cream,{segments:18,emissive:'#ffdfac',intensity:1.1});lampDisk.rotation.z=.26;
   const pc=furniture('study','laptop',.016,15.54,[-.10,14.43],['desk','type','toggle'],null,[0,1.09,-.127],Math.PI);
   soft(pc,0,.813,0,.462,.027,.30,.012,'#7c8b8b');
@@ -926,22 +968,20 @@ export function buildHomeFurniture(k, register) {
   soft(studyShelf,.350,1.293,.046,.161,.059,.126,.012,'#b98e63');
   for(let i=0;i<3;i++){box(studyShelf,.300+i*.048,1.345,.042,.034,.087,.040,'#8b6150');}
 
-  andon(shoes,-.415,.764,.011,.79);
+  andon(shoes,-.43,.764,.058,.72);
   andon(gallery,.541,.605,-.088,.86);
   andon(sideboard,.604,1.561,-.071,.61);
   andon(pantry,.339,1.981,.016,.84);
   const bath=furniture('bathroom','shower',1.99,15.42,[2.04,14.66],['shower','bath'],'bathroom/shower',[0,.348,0]);
-  // Continuous enamel inner lining and handmade glazed tiles on the apron.
+  // An inset enamel lining with a raised cypress rim.
   box(bath,0,.095,0,1.67,.182,.923,'#849599');
   for(const s of [-1,1]){
     box(bath,s*.817,.316,0,.105,.552,1.02,ceramic);
     box(bath,0,.316,s*.459,1.585,.552,.104,ceramic);
-    box(bath,s*.813,.602,0,.137,.048,1.074,'#e3e8df');
-    box(bath,0,.602,s*.465,1.543,.048,.136,'#e3e8df');
-    tiledFace(bath,0,.310,s*.514,1.616,.527,15,6,s===1?0:Math.PI);
-    tiledFace(bath,s*.872,.310,0,.986,.527,9,6,s*Math.PI/2);
+    box(bath,s*.813,.602,0,.137,.048,1.074,'#d4a86a');
+    box(bath,0,.602,s*.465,1.543,.048,.136,'#e4b673');
   }
-  soft(bath,0,.464,0,1.525,.019,.793,.009,'#87afab',{roughness:.22});
+  soft(bath,0,.464,0,1.525,.019,.793,.009,'#6eaeac',{roughness:.32,emissive:'#547d79',intensity:.26});
   // Partially retracted slatted tub cover, leaving the bathing point open.
   for(let i=0;i<6;i++)
     soft(bath,-.754+i*.072,.637,.003,.070,.034,.912,.011,i%2?'#c1b190':'#caB997');
@@ -953,6 +993,7 @@ export function buildHomeFurniture(k, register) {
   const head=cyl(bath,.679,1.643,.239,.078,.078,.023,chrome,{segments:18});head.rotation.x=-.18;
   box(bath,.533,.842,.437,.279,.079,.082,chrome);
   for(let i=0;i<2;i++){cyl(bath,-.499+i*.138,.697,.449,.042,.043,.149,i?'#9eab96':'#cab697',{segments:10});box(bath,-.499+i*.138,.783,.448,.052,.022,.055,cream);}
+  andon(bath,-.564,.661,.219,.79);
   const vanity=furniture('bathroom','sink',2.66,13.45,[2.07,13.54],['wash','brush'],'bathroom/sink',[0,.826,.115],-Math.PI/2);
   box(vanity,0,.395,0,.675,.745,.405,'#637f80');
   for(const s of [-1,1]){box(vanity,s*.159,.411,.210,.297,.564,.025,'#82a3a0');pull(vanity,s*.070,.596,.234,.054);}
@@ -992,9 +1033,24 @@ export function buildHomeFurniture(k, register) {
   for(const x of [-.259,.259])rod(veranda,[x,.097,-.229],[x,.463,-.292],.024,'#a5805e');
   soft(veranda,0,.420,-.286,.580,.149,.055,.024,'#a57e57').rotation.x=-.16;
   soft(veranda,-.105,.36,-.228,.286,.251,.081,.039,redCheck).rotation.x=-.14;
-  book(veranda,.468,.010,.019,.183,.025,.208,'#936955');
-  book(veranda,.464,.036,.024,.157,.019,.172,'#bfbb96');
+  // The short tea stand sits beside the chair, clear of the sliding door.
+  for(const s of [-1,1])box(veranda,.521,.054,.039+s*.174,.214,.152,.024,'#633822');
+  box(veranda,.521,.135,.039,.249,.035,.453,'#91472d');
+  book(veranda,.522,.153,.130,.183,.025,.208,'#936955');
+  book(veranda,.524,.179,.131,.157,.019,.172,'#bfbb96');
+  cup(veranda,.511,.154,-.076,'#dde1c2',.87,'#94a954');
+  const deck=rooms.get('engawa');
+  for(const x of [-8.32,-2.23]){
+    box(deck,x,.449,16.50,.298,.07,.298,'#63422f');
+    andon(deck,x,.484,16.50,.97);
+  }
   const pot=furniture('engawa','plant',-2.62,16.63,[-3.28,16.53,.437],['water','look'],'balcony/plant',[0,.599,0],0,.437);
+  cyl(pot,0,-.009,0,.174,.164,.028,'#a77652',{segments:16});
   plant(pot,0,0,0,1.04,true);bowl(pot,-.279,.007,.08,.113,'#7c9897');
+  const craft={...k,soft,rod,orb,plant};
+  finishKitchen(craft,{stove,sink,fridge,prep,pantry});
+  finishEntry(craft,{shoes,washer,desk,studyShelf,ward});
+  finishBath(craft,{bath,vanity});
+  finishTeaCorner({...craft,book},{sideboard,bench,media,dining});
   return createFurnitureVisuals({tvScreen:display,laptopScreen,lampShade:bedsideShade,lampGlow:bedsideGlow,washerIndicators});
 }

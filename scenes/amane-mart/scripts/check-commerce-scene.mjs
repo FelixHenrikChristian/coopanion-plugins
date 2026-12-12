@@ -36,6 +36,7 @@ try{
   browser=await chromium.launch({headless:true,...(process.env.COO_HOME_BROWSER?{executablePath:process.env.COO_HOME_BROWSER}:{}),args:process.argv.includes('--software')?['--enable-unsafe-swiftshader','--use-angle=swiftshader']:[]});
   const page=await browser.newPage({viewport:{width:1440,height:1000},reducedMotion:'reduce'});
   page.on('pageerror',error=>report.errors.push(error.message));
+  page.on('console',msg=>{if(msg.type()==='error')report.errors.push(msg.text());});
   await page.goto('http://127.0.0.1:'+server.address().port);await page.waitForFunction(()=>window.ready,null,{timeout:150000});
   assert.equal(await page.evaluate(()=>scene.listItems().length),47);
   report.browser.initial=await page.evaluate(()=>scene.getRendererInfo());
@@ -78,7 +79,47 @@ try{
   await page.evaluate(()=>{scene.setView('exterior');scene.setCameraPose({eye:[35,30,42],target:[3.325,2.35,3.9]});scene.update(3000);});
   await page.screenshot({path:join(output,'world-exterior.png')});
   report.browser.final=await page.evaluate(()=>scene.getRendererInfo());
+  // Hold time, weather, pose and walls still. A functioning lamp changes a
+  // pool on the tatami and bed well beyond the small emissive paper shade.
+  report.browser.interior=await page.evaluate(()=>{
+    scene.setAtmosphere({season:'summer',weather:'clear',holiday:'none'});
+    scene.setActorPosition([-6.62,.41,13.93]);scene.setView('cutaway');
+    scene.setCameraPose({eye:[-5.80,4.10,18.48],target:[-7.60,1.43,14.32]});
+    const canvas=document.createElement('canvas');
+    canvas.width=360;canvas.height=250;
+    const ctx=canvas.getContext('2d',{willReadFrequently:true});
+    function frame(){
+      scene.update(4000);
+      ctx.drawImage(scene.canvas,0,0,canvas.width,canvas.height);
+      return ctx.getImageData(0,0,canvas.width,canvas.height).data;
+    }
+    function change(a,b){
+      let count=0;
+      for(let i=0;i<a.length;i+=4)if(Math.abs(a[i]-b[i])+Math.abs(a[i+1]-b[i+1])+Math.abs(a[i+2]-b[i+2])>30)count++;
+      return count/(a.length/4);
+    }
+    frame();
+    const lit=frame();
+    scene.setFurnitureVisuals({'bedroom.bedside':{power:false}});
+    const dark=frame();
+    scene.setFurnitureVisuals({'bedroom.bedside':{power:true}});
+    const restored=frame(),resources=[];
+    let preview;
+    for(let i=0;i<3;i++){
+      scene.setFurnitureStyles({'bedroom.bed':'indigo'});
+      preview=frame();
+      scene.setFurnitureStyles({'bedroom.bed':'camellia'});frame();
+      scene.setFurnitureStyles({});frame();
+      const {textures,geometries,programs}=scene.getRendererInfo();
+      resources.push([textures,geometries,programs]);
+    }
+    return {light:change(lit,dark),preview:change(restored,preview),lampReset:change(lit,restored),styleReset:change(restored,frame()),resources};
+  });
+  const home=report.browser.interior;
+  assert(home.light>.04&&home.preview>.04,'The bedside light and quilt style must each affect the rendered room');
+  assert(home.lampReset<.002&&home.styleReset<.002,'Lamp and preview resets must restore the original image');
+  for(const counts of home.resources)assert.deepEqual(counts,home.resources[0],'Furniture previews must reuse GPU resources');
   assert.deepEqual(report.errors,[]);await page.evaluate(()=>scene.dispose());
   await writeFile(join(output,'report.json'),JSON.stringify(report,null,2)+'\n');
-  console.log(JSON.stringify({output,routes:Object.keys(report.routes).length,checks:'47 targets, existing crossing, supports, four wall modes, no camera movement, lights, automatic doors, stopped lifecycle',errors:report.errors}));
+  console.log(JSON.stringify({output,routes:Object.keys(report.routes).length,checks:'47 targets, existing crossing, supports, four wall modes, no camera movement, lights, automatic doors, stopped lifecycle, bedside light and style reset',errors:report.errors}));
 }finally{await browser?.close();await new Promise(r=>server.close(r));}

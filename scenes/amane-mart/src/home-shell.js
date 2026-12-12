@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {cedarAlcove,indigoNoren,pendantCluster,ricePaper,summerBell,wallTrim} from './home-crafts.js';
 import {createGalleryPostcard} from './gallery-postcard.js';
 import {buildDiningPendant} from './dining-pendant.js';
 import {layHomeFloor} from './home-floor.js';
@@ -24,27 +25,6 @@ function nameplate(){
   c.font='500 32px Arial, sans-serif';c.fillStyle='#676d60';c.fillText('A M A N I W A    R E S I D E N C E',198,205);
   c.fillStyle='#906750';c.fillRect(878,194,64,5);
   const map=new THREE.CanvasTexture(cv);map.colorSpace=THREE.SRGBColorSpace;map.anisotropy=8;return map;
-}
-
-function autumnPrint(){
-  const canvas=document.createElement('canvas');canvas.width=480;canvas.height=344;
-  const c=canvas.getContext('2d');c.fillStyle='#e6dbc2';c.fillRect(0,0,480,344);
-  c.save();c.beginPath();c.rect(23,21,434,303);c.clip();
-  c.fillStyle='#b6c1ae';c.fillRect(23,21,434,303);
-  c.fillStyle='#ead7a8';c.beginPath();c.arc(344,92,49,0,Math.PI*2);c.fill();
-  const hill=(color,x1,y1,x2,y2,x3,y3)=>{
-    c.fillStyle=color;c.beginPath();c.moveTo(0,300);c.quadraticCurveTo(x1,y1,x2,y2);c.lineTo(x3,y3);c.lineTo(490,350);c.lineTo(0,350);c.fill();
-  };
-  hill('#8da59b',89,96,198,166,490,121);hill('#647e75',169,107,285,207,490,159);
-  hill('#506f6e',80,166,230,238,490,219);
-  c.fillStyle='#b7c3ad';c.beginPath();c.moveTo(138,245);c.bezierCurveTo(245,205,333,231,455,207);c.lineTo(455,242);c.bezierCurveTo(322,252,260,227,164,258);c.fill();
-  c.strokeStyle='#554f3d';c.lineWidth=7;c.lineCap='round';c.beginPath();c.moveTo(-7,298);c.bezierCurveTo(69,247,95,189,175,156);c.moveTo(63,241);c.lineTo(68,164);c.moveTo(111,194);c.lineTo(116,144);c.stroke();
-  for(const [x,y,a,s] of [[39,237,-.30,1],[66,192,-.77,.9],[73,168,-.55,.8],[97,206,.44,1.2],[122,167,.74,1],[144,163,-.55,.8],[168,150,.17,.86],[185,145,-.43,.7]]){
-    c.save();c.translate(x,y);c.rotate(a);c.scale(s,s);c.fillStyle=x%2?'#b96950':'#cd8c56';
-    c.beginPath();c.moveTo(0,8);c.lineTo(-15,-5);c.lineTo(-7,-5);c.lineTo(-12,-19);c.lineTo(-3,-11);c.lineTo(0,-28);c.lineTo(4,-12);c.lineTo(13,-19);c.lineTo(8,-6);c.lineTo(18,-7);c.closePath();c.fill();c.restore();
-  }
-  c.fillStyle='#ae634c';c.fillRect(404,269,23,27);c.strokeStyle='#ead7b5';c.lineWidth=2;c.strokeRect(409,274,12,15);c.restore();
-  const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;texture.anisotropy=4;return texture;
 }
 
 export function buildHomeShell(k){
@@ -94,6 +74,12 @@ export function buildHomeShell(k){
       const leafWidth=style==='door'?.67:Math.min(.63,w*.32),px=b-leafWidth/2-.044;
       if(style==='door'){
         box(g,px,y,.055,leafWidth,h-.073,.085,'#4b5a5b');
+        box(g,px,y,-.005,leafWidth-.042,h-.096,.033,'#603524');
+        for(let i=-4;i<=4;i++)box(g,px+i*.064,y,-.03,.049,h-.213,.021,i%2?'#9c5834':'#85492c');
+        box(g,px+.121,y+.063,-.042,.183,h-.50,.009,'#e9cc92',{emissive:'#f8b867',intensity:.62});
+        for(let i=-3;i<=3;i++)box(g,px+.121,y+.063+i*.216,-.052,.188,.019,.018,'#593424');
+        for(const dx of [-.096,.096])box(g,px+.121+dx,y+.063,-.049,.018,h-.49,.021,'#724029');
+        box(g,px-.181,y,-.069,.032,.473,.046,'#c0995d');
         box(g,px+.12,y+.063,.107,.203,h-.49,.017,'#95aaa4',{emissive:'#c1b499',intensity:.13});
         box(g,px-.142,y-.071,.140,.028,.516,.048,'#c5b8a0');
         for(const yy of [y-.279,y+.151])box(g,px-.141,yy,.115,.037,.042,.065,ink);
@@ -127,12 +113,34 @@ export function buildHomeShell(k){
       }
     }
   }
+  // A single batched cut edge keeps the room plan legible after a wall is
+  // lifted. It fits *inside* its wall, clear of every door and sliding track.
+  const sills=stage('cutaway cedar sills',.72);
+  function cutEdge(wall,length,openings,outer){
+    const base=new THREE.Group();sills.add(base);
+    base.position.copy(wall.position);base.rotation.copy(wall.rotation);
+    const width=outer?.104:.080;
+    const gaps=openings.filter(o=>o.sill<=floorY);
+    let x=0;
+    for(const gap of [...gaps,{a:length,b:length}]){
+      const w=gap.a-x;
+      if(w>.06){
+        const center=x+w/2;
+        box(base,center,.427,0,w,.206,width-.009,'#573629');
+        box(base,center,.535,0,w,.053,width,'#a36642');
+        box(base,center,.565,0,w-.016,.010,width*.47,'#be875a');
+      }
+      x=gap.b;
+    }
+  }
   function wall(name,a,b,outer,openings,start=1.35){
     const dx=b[0]-a[0],dz=b[1]-a[1],length=Math.hypot(dx,dz);
     const g=stage(name,start);g.position.set(a[0],0,a[1]);g.rotation.y=-Math.atan2(dz,dx);
     walls.push({object:g,a,b,outer,...(outer?{outward:[-dz/length,dx/length]}:{})});
     let p=0;for(const o of openings){plaster(g,p,o.a,floorY,wallTop,outer);plaster(g,o.a,o.b,floorY,o.sill,outer);plaster(g,o.a,o.b,o.head,wallTop,outer);opening(g,o,outer);p=o.b;}
     plaster(g,p,length,floorY,wallTop,outer);
+    wallTrim(k,g,length,outer,openings,name);
+    cutEdge(g,length,openings,outer);
     if(outer){box(g,length/2,2.99,.004,length,.095,.152,graphite);box(g,length/2,2.921,.068,length,.015,.026,'#a9b5ad');}
     return g;
   }
@@ -149,6 +157,7 @@ export function buildHomeShell(k){
   paving(floor,1,3,12.6,16.1,.41,.345,['#758482','#7f8d87','#7c8c84','#83918b','#728581']);
   box(floor,.95,.367,10.079,4.09,.084,.077,'#a98b6a');
   box(floor,.95,.399,10.042,4.09,.012,.016,'#dbbd90');
+  box(floor,.87,.365,10.036,3.41,.013,.009,'#e9a554',{emissive:'#ffd295',intensity:.80});
   box(floor,-5.25,.320,16.558,6.57,.14,.934,'#68645c');
   // Terrace boards stop outside the fitted bedroom floor.
   for(let i=0;i<37;i++)box(floor,-8.52+(i+.5)*6.54/37,.397,16.5625,6.54/37-.005,.034,.920,
@@ -256,22 +265,45 @@ export function buildHomeShell(k){
     box(parent,x+mirror*.093,1.61,z-.044,.189,.031,.060,'#8e6954');
   }
   gatheredLinen(streetLiving,3.576,-.153,-1);
+  const washi=ricePaper();
+  // Thin cedar mullions on the inside of the frosted bathroom windows.
+  for(const [g,x,y,w,h] of [[badge,.970,1.38,1.414,.615],[bath,1.725,1.97,1.799,1.075]]){
+    pane(g,x,y,-.045,w,h,washi);
+    for(const s of [-1,1]){
+      box(g,x+s*w/2,y,-.079,.045,h+.04,.061,'#8e5b35');
+      box(g,x,y+s*h/2,-.078,w,.042,.060,'#935e39');
+    }
+    for(let i=1;i<6;i++)box(g,x-w/2+w*i/6,y,-.072,.021,h,.033,'#935f32');
+    for(const offset of [-.18,.18])box(g,x,y+h*offset,-.073,w,.021,.033,'#aa7441');
+  }
+  for(const h of [1.90,2.302])box(badge,.867,h,-.169,1.334,.043,.268,'#92633d');
+  for(const x of [.234,1.492])box(badge,x,2.112,-.14,.040,.44,.111,'#845330');
+  box(badge,.861,2.272,-.187,1.188,.014,.064,'#fff0c5',{emissive:'#ffa757',intensity:1.27});
+  for(let i=0;i<3;i++){
+    box(badge,.617,1.957+i*.071,-.165,.457-i*.017,.067,.226,i===1?'#87a093':'#f6dfb1');
+    box(badge,.483,1.957+i*.071,-.281,.022,.064,.009,'#bba07e');
+    const x=1.062+i*.135,h=i%2?.201:.167;
+    cyl(badge,x,1.925+h/2,-.184,.055,.049,h,['#447678','#a16738','#dbbd91'][i],{segments:15});
+    cyl(badge,x,1.94+h,-.184,.034,.034,.029,'#6c422c');
+  }
   function illuminatedShoji(g,x,y,w,h){
     // A single slid-aside paper section tucked into the window reveal; over
     // half the glazing remains clear for an unobstructed view of the room.
-    box(g,x,y,-.078,w,h,.022,'#f5ddad',{emissive:'#f2ba81',intensity:.70});
+    pane(g,x,y,-.078,w,h,washi);
     for(const s of [-1,1]){
       box(g,x+s*w/2,y,-.054,.024,h+.028,.034,'#a7835d');
       box(g,x,y+s*h/2,-.054,w+.046,.025,.037,'#a7835d');
     }
-    box(g,x,y,-.057,.013,h,.015,'#b69673');
-    for(const f of [-.26,0,.26])box(g,x,y+h*f,-.052,w,.014,.022,'#b1926c');
+    for(const z of [-.057,-.093]){
+      box(g,x,y,z,.016,h,.019,'#926239');
+      for(const f of [-.38,-.22,-.06,.10,.26,.42])box(g,x,y+h*f,z,w,.016,.022,'#996138');
+    }
   }
   illuminatedShoji(bed,.665,1.655,.56,1.40);
   illuminatedShoji(kitchen,3.288,1.736,.52,1.08);
   illuminatedShoji(streetLiving,.732,1.696,.546,1.568);
   function paperSconce(g,x,y,z,normal=1){
-    box(g,x,y,z,.234,.397,.053,darkWood);
+    box(g,x,y,z,.234,.397,.053,'#794127');
     box(g,x,y,z+normal*.052,.178,.309,.063,'#ffdda6',{emissive:'#f4bc83',intensity:.82});
     for(const yy of [y-.176,y+.176])box(g,x,yy,z+normal*.067,.232,.032,.104,timber);
     for(const sx of [-1,1])box(g,x+sx*.095,y,z+normal*.084,.013,.34,.023,cedar[2]);
@@ -384,30 +416,25 @@ export function buildHomeShell(k){
     const x=left+width/2,h=head-sill,paperBase=sill+.287,paperHead=head-.049;
     box(g,left+railWidth/2,sill-.019,-.132,railWidth+.10,.063,.132,'#aa8a65');
     box(g,left+railWidth/2,head+.023,-.119,railWidth+.10,.074,.115,'#9d805f');
-    box(g,x,(paperBase+paperHead)/2,-.119,width-.043,paperHead-paperBase,.021,'#f0dec0',{emissive:'#e0b583',intensity:.29});
+    pane(g,x,(paperBase+paperHead)/2,-.119,width-.043,paperHead-paperBase,washi);
     box(g,x,sill+.143,-.123,width-.038,.272,.035,'#ae825d');
     for(const y of [sill+.045,sill+.285,head-.021])box(g,x,y,-.149,width,.047,.063,'#977452');
     for(const xx of [left+.024,left+width-.024])box(g,xx,(sill+head)/2,-.148,.047,h,.067,'#997653');
     for(const s of [.33,.67])box(g,left+width*s,(paperBase+paperHead)/2,-.154,.025,paperHead-paperBase,.038,'#b38f68');
-    for(const s of [.33,.67])box(g,x,paperBase+(paperHead-paperBase)*s,-.156,width-.068,.028,.039,'#b38f68');
+    for(const s of [.14,.33,.52,.71,.90])box(g,x,paperBase+(paperHead-paperBase)*s,-.156,width-.068,.021,.039,'#a36b43');
+    for(const s of [.33,.67])box(g,left+width*s,(paperBase+paperHead)/2,-.097,.021,paperHead-paperBase,.021,'#a36b43');
+    for(const s of [.14,.33,.52,.71,.90])box(g,x,paperBase+(paperHead-paperBase)*s,-.097,width-.068,.021,.021,'#a36b43');
   }
   shoji(livingGarden,.735,.972,2.536,1.075,2.467);
   shoji(bedroomGarden,.653,1.317,2.584,1.065,2.244);
 
-  // The alcove faces the bed, entirely on the bedroom side of its wall.
-  box(bedHead,1.238,1.824,.061,2.26,2.19,.023,'#d5bca1');
-  box(bedHead,1.238,.944,.084,2.26,.59,.035,'#b48c69');
-  for(let i=0;i<9;i++)box(bedHead,.165+i*.265,.944,.106,.016,.57,.014,'#9c7e61');
-  box(bedHead,1.238,1.257,.093,2.30,.064,.066,'#ab8868');
-  box(bedHead,1.115,2.05,.097,1.145,.854,.065,'#80674f');
-  box(bedHead,1.115,2.05,.134,1.081,.792,.017,'#e8dfc8');
-  const art=new THREE.Mesh(new THREE.PlaneGeometry(.993,.709),new THREE.MeshStandardMaterial({map:autumnPrint(),roughness:.96,metalness:0}));
-  art.position.set(1.115,2.05,.148);bedHead.add(art);
+  cedarAlcove(k,bedHead);
 
   // A short indigo noren dresses the opening from the genkan to the dining
   // room. The two leaves are drawn aside with a full-height centre opening.
   for(const x of [1.66,3.10])box(entryScreen,x,2.718,-.102,.061,.073,.125,'#997d61');
   const rod=cyl(entryScreen,2.38,2.715,-.161,.019,.019,1.55,'#987855',{segments:8});rod.rotation.z=Math.PI/2;
+  const indigo=indigoNoren();
   function norenHalf(start,width,mirror){
     const pos=[],uv=[],ind=[],bottom=mirror?2.181:2.154,top=2.682;
     for(let i=0;i<=8;i++){
@@ -417,11 +444,11 @@ export function buildHomeShell(k){
       if(i<8){const j=i*2;ind.push(j,j+2,j+1,j+1,j+2,j+3);}
     }
     const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));geo.setIndex(ind);geo.computeVertexNormals();
-    const mesh=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({color:mirror?'#466d77':'#4b717b',roughness:.96,side:THREE.DoubleSide}));
+    const mesh=new THREE.Mesh(geo,indigo);
     mesh.receiveShadow=true;entryScreen.add(mesh);
     for(const t of [.14,.86])box(entryScreen,start+width*t,2.689,-.162,.047,.068,.029,'#536f75');
   }
-  norenHalf(1.641,.409,false);norenHalf(2.757,.355,true);
+  norenHalf(1.641,.541,false);norenHalf(2.59,.522,true);
 
   // Joinery always belongs to its wall. In cutaway mode the printed linen,
   // rails, shades and their brackets leave with the plaster behind them.
@@ -462,6 +489,9 @@ export function buildHomeShell(k){
   }
   bambooShade(dining,.431,3.32,2.591,6);bambooShade(streetLiving,1.064,3.296,2.602,5);
   bambooShade(kitchen,2.33,3.61,2.644,7);
+  pendantCluster(k,streetLiving,2.367);
+  summerBell(k,streetLiving,1.368,-.251);
+  summerBell(k,dining,.638,-.264);
   gatheredLinen(bedroomGarden,2.887,-.151,-1);
   // Split curtain over the bath, dyed with a plum blossom crest.
   const textile=document.createElement('canvas');textile.width=384;textile.height=224;
@@ -495,22 +525,12 @@ export function buildHomeShell(k){
     box(wall,1.75,.54,.068*direction,3.46,.216,.034,'#ae7853');
     for(const x of [.119,3.389])box(wall,x,1.691,.072*direction,.069,2.42,.066,'#a36d4b');
   }
-  // A little cedar rack over the stove and an enamel task light underneath it.
-  box(studyWest,1.574,2.175,.201,1.626,.058,.303,'#ab7850');
-  box(studyWest,1.574,2.133,.292,1.401,.033,.055,'#ffdda5',{emissive:'#ffbd73',intensity:1.1});
-  for(const x of [.869,2.26])box(studyWest,x,2.064,.207,.043,.193,.238,'#87573c');
-  for(let i=0;i<6;i++){
-    const x=1.013+i*.221,h=.17+.04*(i%3);
-    cyl(studyWest,x,2.205+h/2,.191,.084,.084,h,['#73948a','#ded1ae','#ac5a40'][i%3],{segments:12});
-    cyl(studyWest,x,2.219+h,.191,.086,.086,.036,'#77533d',{segments:12});
-    box(studyWest,x,2.30,.276,.063,.089,.007,'#fae5bc');
-  }
   // The path to the veranda stays open, including when the shoji is visible.
   paperSconce(kitchenWest,2.918,1.866,-.102,-1);
   paperSconce(streetLiving,3.872,1.936,-.103,-1);
   paperSconce(entry,1.03,1.863,-.108,-1);
   paperSconce(bedHead,2.103,1.879,.128,1);
-  lampSpill(bedHead,1.959,1.986,.174,.91,1.48,.34);
+  lampSpill(bedHead,1.232,2.367,.171,2.113,1.131,.32);
   lampSpill(floor,-2.665,.414,14.281,3.50,3.10,.217,true);
   lampSpill(floor,.941,.333,9.342,2.14,1.594,.217,true);
   lampSpill(floor,-6.121,.415,11.953,2.316,.94,.17,true);
@@ -678,5 +698,5 @@ export function buildHomeShell(k){
   box(terrace,-4.15,3.716,15.67,.051,.912,.053,ink);box(terrace,-4.15,4.151,15.67,.139,.103,.122,slate);
   box(terrace,-4.15,4.131,15.745,.083,.054,.037,'#e3ac89',warm);
   // Door, bedroom, bath, hall and both balcony exits retain open pedestrian spans.
-  return {roof,walls,galleryPostcard,streetLiving,entry};
+  return {roof,walls,floor,sills,galleryPostcard,streetLiving,entry};
 }

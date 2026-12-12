@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {furnitureContacts,lightHome} from './home-light.js';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {buildGround} from './ground.js';
 import {buildStore} from './store.js';
@@ -63,19 +64,6 @@ const furnitureVisuals=buildHomeFurniture(kit,registry.register);
 registry.link('corridor.gallery',scene.getObjectByName('Corridor postcard'));
 const dressStreet=buildSeasonalStreet(kit,scene,shell,shopShell,teaShell);
 const navigationQuery=createNavigationQuery(getNavigationData());
-const roomLights=kit.group('雨庭 · 室内灯',1.9);
-// Local pools from the reading lamp, bedside paper lamp, dining pendant and service area.
-for(const [x,y,z,power,reach,color] of [
-  [-8.34,1.94,10.47,5.45,5.3,0xffb970],
-  [-6.83,1.44,13.45,4.2,4.3,0xffbd76],
-  [-3.24,2.27,9.52,6.8,5.7,0xffdaa1],
-  [-.25,2.35,14.73,6.4,5.7,0xffd296],
-  [-2.336,2.32,14.08,4.82,4.20,0xffb86d]
-]){
-  const light=new THREE.PointLight(color,power,reach,2);
-  if(x===-6.83)light.userData.furniturePowerId='bedroom.bedside';
-  light.position.set(x,y,z);roomLights.add(light);
-}
 const night=makeNightSky(scene);
 
 const sky=new THREE.HemisphereLight(0xa1b7eb,0x483347,.61);
@@ -89,6 +77,7 @@ const fill=new THREE.DirectionalLight(0xc0a9c9,.17);fill.position.set(-7.5,7.2,1
 const rim=new THREE.DirectionalLight(0x718fc9,.78);rim.position.set(9,7,-7);
 scene.add(sky,moon,fill,rim);
 
+const contact=furnitureContacts(stages,renderer.getContext());
 for(const s of stages){
   batchStage(s.g);
   if(s.g.name.startsWith('Store ·'))s.g.traverse(o=>{
@@ -117,7 +106,7 @@ function syncFixtureLights(){
     socket.getWorldPosition(light.position);
     let holder=socket;
     while(holder&&holder.visible)holder=holder.parent;
-    light.intensity=holder||!furnitureVisuals.isPowered(light.userData.furniturePowerId)?0:power;
+    light.intensity=holder?0:power;
   }
   lightsDirty=false;
 }
@@ -168,6 +157,7 @@ const homeView=createHomeView({camera,controls,shell,commercialShells:[shopShell
 const follow=createCameraFollow({camera,controls,onChange:()=>weather.invalidate()});
 const catalog=registry.connect(canvas,camera,scene,homeView,{onItem(item){if(!interactiveItem(item.id))return;if(item.room!=='garden')homeView.setActiveBuilding(item.building??'home');onItem(item);},signal});
 const styles=createFurnitureStyles(catalog.getObject);
+const homeLighting=lightHome(stages,shell,furnitureVisuals,contact);
 function setFurnitureStyles(equipped){
   if(!disposed&&styles.apply(equipped))weather.invalidate();
 }
@@ -340,7 +330,8 @@ function pickWalkable(x,y){
 function setFurnitureVisuals(snapshot){
   if(disposed)return null;
   const result=furnitureVisuals.setFurnitureVisuals(snapshot);
-  lightsDirty=true;weather.invalidate();return result;
+  homeLighting.sync();
+  weather.invalidate();return result;
 }
 function setGalleryPostcard(id){
   if(disposed)return null;
@@ -363,7 +354,7 @@ function dispose(){
   stop();disposed=true;abort.abort();observer.disconnect();
   controls.removeEventListener('change',onControlChange);controls.removeEventListener('start',onControlStart);controls.removeEventListener('end',onControlEnd);
   homeView.dispose();follow.dispose();hover.dispose();controls.dispose();const drained=mask.dispose();
-  disposeSceneResources(scene,weather);registry.dispose();
+  homeLighting.dispose();disposeSceneResources(scene,weather);registry.dispose();
   for(const stage of stages)stage.g.clear();
   stages.length=0;fixtureLights.length=0;shell.walls.length=0;shell.roof.length=0;
   scene.clear();container.remove();
