@@ -174,28 +174,6 @@ export function apricotQuilt(c,w,h){
   pigment(c,w,h);
 }
 
-export function oatmeal(c,w,h){
-  c.save();c.scale(w/760,h/480);
-  c.fillStyle='#c6ac83';c.fillRect(0,0,760,480);
-  for(let i=0;i<760;i+=6){
-    c.fillStyle=i%4?'#d3b690':'#b99b70';c.fillRect(i,0,2.2,480);
-  }
-  for(const x of [0,658]){
-    c.fillStyle='#364c55';c.fillRect(x,0,102,480);
-    for(const dx of [6,12,30,71,90,96]){
-      c.fillStyle=dx===30||dx===71?'#dd8c54':'#f5d59e';c.fillRect(x+dx,0,2,480);
-    }
-    for(let i=0;i<480;i+=32){
-      c.save();c.translate(x+51,i+16);c.rotate(Math.PI/4);
-      c.fillStyle='#dbad78';c.fillRect(-10,-10,20,20);c.fillStyle='#963f2d';c.fillRect(-6,-6,12,12);c.restore();
-    }
-  }
-  for(let i=0;i<480;i+=3){
-    c.fillStyle=i%2?'rgba(255,244,216,.25)':'rgba(82,68,59,.16)';c.fillRect(0,i,760,1);
-  }
-  c.restore();pigment(c,w,h);
-}
-
 export function brocade(c,w,h,red){
   c.fillStyle=red?'#b74d31':'#214252';c.fillRect(0,0,w,h);
   if(red){

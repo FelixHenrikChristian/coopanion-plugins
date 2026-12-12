@@ -56,7 +56,7 @@ const byId=new Map(allInventory.map(i=>[i.id,i]));
 // These are display placements, separate from the walkable approach points.
 const seats={
   'living.sofa':{anchor:[-8.33,.889,10.06],clearance:.045,facing:[1,0]},
-  'living.rug':{anchor:[-6.50,.434,10.13],clearance:.025,facing:[-1,0]},
+  'living.rug':{anchor:byId.get('living.rug').anchor,clearance:.025,facing:[-1,0]},
   'dining.dining':{anchor:[-2.838,.921,10.448],clearance:.045,facing:[0,-1]},
   'study.desk':{anchor:[.016,.921,14.945],clearance:.045,facing:[0,1]},
   'bathroom.toilet':{anchor:[1.46,.886,13.57],clearance:.035,facing:[1,0]},

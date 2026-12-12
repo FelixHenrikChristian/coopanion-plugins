@@ -156,7 +156,9 @@ const homeView=createHomeView({camera,controls,shell,commercialShells:[shopShell
 }});
 const follow=createCameraFollow({camera,controls,onChange:()=>weather.invalidate()});
 const catalog=registry.connect(canvas,camera,scene,homeView,{onItem(item){if(!interactiveItem(item.id))return;if(item.room!=='garden')homeView.setActiveBuilding(item.building??'home');onItem(item);},signal});
-const styles=createFurnitureStyles(catalog.getObject);
+const styles=createFurnitureStyles(catalog.getObject,()=>{
+  actorMaskRevision++;renderer.shadowMap.needsUpdate=true;hover?.refresh();hover?.invalidate();
+});
 const homeLighting=lightHome(stages,shell,furnitureVisuals,contact);
 function setFurnitureStyles(equipped){
   if(!disposed&&styles.apply(equipped))weather.invalidate();

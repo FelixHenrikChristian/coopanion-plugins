@@ -27,6 +27,26 @@ const result=await build({stdin:{contents:`import {createNeighborhood} from './s
   window.scene=createNeighborhood({root:document.querySelector('main'),reducedMotion:true,autoStart:false});
   scene.finishAssembly();scene.update(0);
   window.probeSupport=(id,point)=>{const object=scene.getObject(id);object.updateWorldMatrix(true,true);const ray=new THREE.Raycaster(new THREE.Vector3(point[0],point[1]+.02,point[2]),new THREE.Vector3(0,-1,0));return ray.intersectObject(object,true).map(h=>h.point.toArray());};
+  window.probeTatami=()=>{
+    let root=scene.getObject('living.rug');while(root.parent)root=root.parent;
+    root.updateMatrixWorld(true);
+    const oak=root.getObjectByName('Oak floors · living, kitchen and passage');
+    const ray=new THREE.Raycaster(new THREE.Vector3(),new THREE.Vector3(0,-1,0));
+    // Test every half-mat and the edges underneath furniture, independently of the camera.
+    return [['Living',-8.91,8.386,3.60,2.754,4,3],['Bedroom',-9,12.6,4.05,3.5,4,4],['Study',-1.1,12.6,2.1,3.5,2,4]]
+      .map(([name,x,z,w,d,nx,nz])=>{
+        const room=root.getObjectByName(name+' tatami'),hem=room.getObjectByName(name+' tatami heri');
+        const samples=(size,n)=>[.012,...Array.from({length:n},(_,i)=>(i+.47)*size/n),size-.012];
+        let checked=0;
+        for(const dx of samples(w,nx))for(const dz of samples(d,nz)){
+          ray.ray.origin.set(x+dx,.45,z+dz);
+          const hit=ray.intersectObject(room,true)[0];
+          if(!hit||Math.abs(hit.point.y-.41)>1e-5||ray.intersectObject(oak).length)throw Error('Floor gap or overlapping oak in '+name);
+          checked++;
+        }
+        return {name,checked,hems:hem.geometry.attributes.position.count/6};
+      });
+  };
   window.probeLights=()=>{let root=scene.getObject('shop.counter');while(root.parent)root=root.parent;const result=[];root.traverse(o=>{if(o.isPointLight)result.push({power:o.intensity,position:o.position.toArray()});});return result;};
   window.ready=true;`,resolveDir:fileURLToPath(new URL('../src/',import.meta.url)),loader:'js'},bundle:true,format:'esm',target:'es2022',write:false});
 const html='<!doctype html><html><head><meta charset="utf-8"><style>html,body,main{margin:0;width:100%;height:100%;overflow:hidden}</style></head><body><main></main><script type="module" src="/scene.js"></script></body></html>';
@@ -40,6 +60,8 @@ try{
   await page.goto('http://127.0.0.1:'+server.address().port);await page.waitForFunction(()=>window.ready,null,{timeout:150000});
   assert.equal(await page.evaluate(()=>scene.listItems().length),47);
   report.browser.initial=await page.evaluate(()=>scene.getRendererInfo());
+  report.browser.mats=await page.evaluate(()=>probeTatami());
+  assert.deepEqual(report.browser.mats.map(room=>room.hems),[12,16,8],'Two sewn edges per mat');
   const pose={eye:[9,7,18],target:[-1.3,1.1,-1.8]};
   await page.evaluate(pose=>{scene.setCameraPose(pose);scene.setActorPosition([.54,.339,-1.78]);scene.setView('cutaway');scene.update(100);},pose);
   report.browser.shop=await page.evaluate(()=>({state:scene.getBuildingState(),lights:probeLights()}));
@@ -119,7 +141,33 @@ try{
   assert(home.light>.04&&home.preview>.04,'The bedside light and quilt style must each affect the rendered room');
   assert(home.lampReset<.002&&home.styleReset<.002,'Lamp and preview resets must restore the original image');
   for(const counts of home.resources)assert.deepEqual(counts,home.resources[0],'Furniture previews must reuse GPU resources');
+  // The rug and the kotatsu share one seat. Previewing fabric changes the
+  // hover outline and the exposed walking surface, never the support point.
+  const seat=getActionSlots('living.rug').find(a=>a.id==='sit').pose;
+  for(const slot of getActionSlots('living.coffeeTable'))assert.deepEqual(slot.pose,seat);
+  report.browser.rug=await page.evaluate(anchor=>{
+    scene.setView('open');scene.setCameraPose({eye:[-6.8,7.3,9.86],target:[-6.8,.42,9.8]});scene.update(4100);
+    const pick=point=>{const p=scene.project(point);return scene.pickSurface(p.x,p.y);};
+    scene.setHoveredItem('living.rug');
+    const results=['default','pine','sakura','default'].map(key=>{
+      scene.setFurnitureStyles({'living.rug':key});scene.update(4100);
+      const floor=pick([-6.44,.41,10.40]);
+      return {key,seat:pick(anchor)?.itemId,height:probeSupport('living.rug',anchor)[0]?.[1],
+        surface:floor?.itemId??null,y:floor?.point[1],outline:scene.getHoverState().vertices};
+    });
+    scene.setHoveredItem(null);
+    return results;
+  },seat.anchor);
+  const rugs=report.browser.rug;
+  for(const shot of rugs){
+    assert.equal(shot.seat,'living.rug','The cushion remains clickable');
+    assert(Math.abs(shot.height-seat.support.position[1])<1e-6,'Coo sits on the centre of the cushion');
+    assert.equal(shot.surface,shot.key==='default'?null:'living.rug','Hidden rugs must not intercept floor clicks');
+    assert(Math.abs(shot.y-(shot.key==='default'?.410:.433))<1e-5,'The rug sits on top of the fitted tatami');
+  }
+  assert(rugs[0].outline>0&&rugs[1].outline>rugs[0].outline);
+  assert.deepEqual(rugs.at(-1),rugs[0],'Closing a rug preview restores the original hit area and outline');
   assert.deepEqual(report.errors,[]);await page.evaluate(()=>scene.dispose());
   await writeFile(join(output,'report.json'),JSON.stringify(report,null,2)+'\n');
-  console.log(JSON.stringify({output,routes:Object.keys(report.routes).length,checks:'47 targets, existing crossing, supports, four wall modes, no camera movement, lights, automatic doors, stopped lifecycle, bedside light and style reset',errors:report.errors}));
+  console.log(JSON.stringify({output,routes:Object.keys(report.routes).length,checks:'47 targets, existing crossing, supports, four wall modes, no camera movement, lights, automatic doors, stopped lifecycle, bedside light, fitted tatami, kotatsu seat and style reset',errors:report.errors}));
 }finally{await browser?.close();await new Promise(r=>server.close(r));}

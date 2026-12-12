@@ -123,6 +123,13 @@ const woodNames=new Set(['quarter sawn cedar','chestnut under desk lamp','chestn
 function bindPrint(mesh){
   const source=mesh.material.map,name=source.name;
   if(!clothNames.has(name)&&!woodNames.has(name))return null;
+  // The default floor has no rug. Reuse this single canvas on demand.
+  if(name==='woven cotton runner')return key=>{
+    if(key==='default')return;
+    const canvas=source.image;
+    fabric(canvas.getContext('2d'),key,canvas.width,canvas.height);
+    source.needsUpdate=true;
+  };
   const canvas=document.createElement('canvas');
   canvas.width=source.image.width;canvas.height=source.image.height;
   const map=source.clone();map.source=new THREE.Source(canvas);map.needsUpdate=true;
@@ -137,12 +144,24 @@ function bindPrint(mesh){
 }
 
 // Bind after batching. Recolour only the matching vertices, never the shared
-// scene material. Geometry, chair support heights and hit regions stay fixed.
-export function createFurnitureStyles(getObject){
+// scene material. A removable rug changes the hit area, never the seat height.
+export function createFurnitureStyles(getObject,onGeometryChange){
   const bindings=new Map(),applied={};
   for(const [id,group] of Object.entries(groups)){
     const root=getObject(id);if(!root)continue;
     const painters=[],base=group.original.split(' '),tint=new THREE.Color();
+    if(id==='living.rug'){
+      const runner=root.getObjectByName('Kotatsu runner'),seat=root.getObjectByName('Kotatsu zabuton');
+      painters.push((_,key)=>{
+        const show=key!=='default';
+        if(runner.visible===show)return;
+        runner.visible=show;
+        // Compress only the underside of the cushion against the woven rug.
+        const baseY=show?.023:0;
+        seat.scale.z=(.090-baseY)/.090;seat.position.y=(.090+baseY)/2;
+        onGeometryChange?.();
+      });
+    }
     root.traverse(mesh=>{
       if(!mesh.isMesh)return;
       if(mesh.material.map){

@@ -8,7 +8,7 @@ const swatches={
   'bedroom.bed':['#da9273','#385474','#ad4b3f'],
   'bedroom.wardrobe':['#ac7854','#663c31','#e5c799'],
   'living.sofa':['#dca568','#62816b','#c45936'],
-  'living.rug':['#c8ab8c','#507164','#d99f90'],
+  'living.rug':['#dfcc91','#507164','#d99f90'],
   'living.coffeeTable':['#40576a','#963c41','#787e53'],
   'dining.dining':['#bc926c','#9a5438','#e3c493'],
   'study.desk':['#c79871','#915539','#494245']

@@ -53,7 +53,7 @@
 | ID | 名称 | 预留动作 |
 | --- | --- | --- |
 | `living.sofa` | 沙发 | 坐下（`sit`）、小睡（`nap`）、看电视（`tv`）、使用手机（`phone`） |
-| `living.rug` | 地垫 | 坐下（`sit`）、休息（`rest`） |
+| `living.rug` | 坐垫 | 坐下（`sit`）、休息（`rest`），与暖桌共用坐垫中心 |
 | `living.coffeeTable` | 暖桌 | 喝茶饮水（`drink`）、阅读（`read`） |
 | `living.console` | 电视柜 | 查看（`inspect`） |
 | `living.tv` | 电视 | 看电视（`tv`）、开关（`toggle`） |

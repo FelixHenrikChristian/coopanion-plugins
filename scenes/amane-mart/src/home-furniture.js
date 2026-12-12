@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {finishKitchen,finishEntry,finishBath,finishTeaCorner} from './domestic-details.js';
-import {akari,apricotQuilt,autumnReeds,brocade,moonScreen,oatmeal,pillow} from './home-crafts.js';
+import {akari,apricotQuilt,autumnReeds,brocade,moonScreen,pillow} from './home-crafts.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import {createFurnitureVisuals} from './furniture-visuals.js';
 import {inventory} from './navigation-inventory.js';
@@ -46,7 +46,7 @@ export function buildHomeFurniture(k, register) {
   const box=k.box,cyl=k.cyl;
   function tex(key,w,h,draw){
     if(!textures.has(key)){
-      const c=document.createElement('canvas');c.width=w;c.height=h;draw(c.getContext('2d'),w,h);
+      const c=document.createElement('canvas');c.width=w;c.height=h;draw?.(c.getContext('2d'),w,h);
       const t=new THREE.CanvasTexture(c);t.name=key;t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=4;textures.set(key,t);
     }
     return textures.get(key);
@@ -272,17 +272,22 @@ export function buildHomeFurniture(k, register) {
   wrap.computeVertexNormals();
   add(sofa,wrap,new THREE.MeshStandardMaterial({map:blanket,roughness:1,side:THREE.DoubleSide}),0,0,0);
   for(let n=0;n<8;n++)box(sofa,.322+n*.060,.432,.442,.012,.058,.013,'#e9bb7d');
-  const rug=furniture('living','rug',-7.43,9.80,[-6.30,9.90],['sit','rest'],'living/rug',[.93,.022,.33]);
-  soft(rug,0,.011,0,2.64,.022,1.73,.01,'#596973');
-  const rugArt=tex('woven cotton runner',760,480,oatmeal);
+  // Keep the original station for saves and kotatsu actions. Only the
+  // optional runner covers the tatami, the seat is always available.
+  const rug=furniture('living','rug',-7.43,9.80,[-6.30,9.90],['sit','rest'],'living/rug',[1.049,.094,-.227]);
+  const kotatsuRug=new THREE.Group();kotatsuRug.name='Kotatsu runner';kotatsuRug.userData.preserveBatch=true;
+  kotatsuRug.visible=false;rug.add(kotatsuRug);
+  soft(kotatsuRug,0,.011,0,2.64,.022,1.73,.01,'#596973');
+  const rugArt=tex('woven cotton runner',760,480);
   for(const s of [-1,1])for(let i=0;i<39;i++){
-    const end=box(rug,s*1.331,.010,i*.043-.816,.054+.018*Math.cos(i*1.8),.008,.014,'#e6cfac');
+    const end=box(kotatsuRug,s*1.331,.010,i*.043-.816,.054+.018*Math.cos(i*1.8),.008,.014,'#e6cfac');
     end.rotation.y=.09*Math.sin(i*2.7);
   }
-  surface(rug,rugArt,0,.023,0,2.606,1.70,0,true);
-  const zabuton=pillow(rug,indigoSilk,.445,.478,.045,1.049,.066,-.227);
+  surface(kotatsuRug,rugArt,0,.023,0,2.606,1.70,0,true);
+  const zabuton=pillow(rug,indigoSilk,.445,.478,.045,1.049,.045,-.227);
+  zabuton.name='Kotatsu zabuton';
   zabuton.rotation.order='YXZ';zabuton.rotation.x=-Math.PI/2;zabuton.rotation.y=-.103;
-  orb(rug,1.049,.111,-.227,.012,.004,.012,'#b5985b');
+  orb(rug,1.049,.090,-.227,.012,.004,.012,'#b5985b');
   const coffee=furniture('living','coffeeTable',-7.17,9.88,[-6.20,9.72],['drink','read'],null,[0,.384,.06],across);
   legs(coffee,0,0,.89,.445,.320,oak,.029);
   kotatsuSkirt(coffee);

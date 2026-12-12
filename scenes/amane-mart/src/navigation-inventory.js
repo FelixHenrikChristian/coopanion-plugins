@@ -8,7 +8,7 @@ export const inventory = [{"id":"plot-1","room":"garden","label":"番茄种植�
 {"id":"plot-7","room":"garden","label":"胡萝卜种植床","actions":["查看","浇水","采收"],"anchor":[9.370000000000001,0.98,14.35],"approach":[9.370000000000001,0.16,12.48],"cropId":"carrot","plotId":6},
 {"id":"plot-8","room":"garden","label":"小葱种植床","actions":["查看","浇水","采收"],"anchor":[11.370000000000001,0.98,14.35],"approach":[11.370000000000001,0.16,12.48],"cropId":"spring-onion","plotId":7},
 {"id":"living.sofa","room":"living","label":"沙发","actions":["sit","nap","tv","phone"],"anchor":[-8.4,0.845,10.06],"approach":[-7.81,0.41,10.67]},
-{"id":"living.rug","room":"living","label":"地垫","actions":["sit","rest"],"anchor":[-6.5,0.432,10.13],"approach":[-6.3,0.41,9.9]},
+{"id":"living.rug","room":"living","label":"坐垫","actions":["sit","rest"],"anchor":[-6.381,0.504,9.573],"approach":[-6.3,0.41,9.9]},
 {"id":"living.coffeeTable","room":"living","label":"暖桌","actions":["drink","read"],"anchor":[-7.2299999999999995,0.794,9.88],"approach":[-6.2,0.41,9.72]},
 {"id":"living.console","room":"living","label":"电视柜","actions":["inspect"],"anchor":[-5.3,0.8899999999999999,9.91],"approach":[-6.03,0.41,10.19]},
 {"id":"living.tv","room":"living","label":"电视","actions":["tv","toggle"],"anchor":[-5.391,1.46,9.91],"approach":[-6,0.41,9.67]},

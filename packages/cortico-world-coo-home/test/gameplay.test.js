@@ -129,6 +129,21 @@ test('server prices and pending orders protect the wallet, including on a paused
   assert.throws(()=>normalizeDecor({owned:{},equipped:{'living.rug':'pine'}}));
 });
 
+test('existing living room rugs remain owned when the tatami is uncovered and saved',()=>{
+  const itemId='living.rug',{life}=home();
+  for(const styleId of ['pine','sakura'])life.setDecor({itemId,styleId,purchase:true});
+  const loaded=home(life.export()).life;
+  assert.equal(loaded.snapshot().decor.equipped[itemId],'sakura');
+  loaded.setDecor({itemId,styleId:'default',purchase:false});
+  const restored=home(loaded.export()).life;
+  assert.equal(restored.snapshot().decor.equipped[itemId],undefined);
+  for(const styleId of ['pine','sakura']){
+    restored.setDecor({itemId,styleId,purchase:false});
+    assert.equal(restored.snapshot().decor.equipped[itemId],styleId);
+    assert.equal(restored.snapshot().wallet.balance,2);
+  }
+});
+
 test('collect only finished experiences, not attempted activities or items in the backpack',()=>{
   const f=home(),{life}=f;
   const journal=life.state.journal;

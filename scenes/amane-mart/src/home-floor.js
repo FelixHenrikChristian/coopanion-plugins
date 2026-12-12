@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 
-// The bedrooms and hall share a finished floor elevation. The oak skin ends
-// at the bedroom partition, where the padded rush mats meet the threshold.
+// Oak, thresholds and rush mats share the same walking plane. Leave a real
+// opening for the living room so wood can never show through a tatami seam.
+const living={x:-8.91,z:8.386,w:3.60,d:2.754},trim=.054;
 export function layHomeFloor(k,parent) {
   const left=-9,back=8.30,width=12,depth=7.80,unit=128;
   const canvas=document.createElement('canvas');
@@ -39,7 +40,12 @@ export function layHomeFloor(k,parent) {
   planks(-1.1,10.09,3,12.60,oak);
   planks(-4.95,12.60,-1.10,16.10,['#b3825c','#ba9166','#b48764','#bc9169','#b68b60']);
 
-  const sections=[[-9,8.30,-1.1,12.60],[-1.1,10.09,3,12.60],[-4.95,12.60,-1.1,16.10]];
+  const {x,z,w,d}=living;
+  const sections=[
+    [-9,8.30,x-trim,12.60],[x-trim,8.30,x+w+trim,z-trim],
+    [x+w+trim,8.30,-1.1,12.60],[x-trim,z+d+trim,x+w+trim,12.60],
+    [-1.1,10.09,3,12.60],[-4.95,12.60,-1.1,16.10]
+  ];
   const xyz=[],uv=[],y=.410;
   for(const [x0,z0,x1,z1] of sections){
     k.box(parent,(x0+x1)/2,.362,(z0+z1)/2,x1-x0,.092,z1-z0,'#ac8d6c');
@@ -52,45 +58,41 @@ export function layHomeFloor(k,parent) {
   geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));geo.computeVertexNormals();
   const floor=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({map:tex,roughness:.80,metalness:.01}));
   floor.name='Oak floors · living, kitchen and passage';floor.receiveShadow=true;parent.add(floor);
-  buildStudyFloor(k,parent);
-  buildSleepingRoom(k,parent);
+  for(const sign of [-1,1]){
+    k.box(parent,x+w/2,y-.025,z+d/2+sign*(d+trim)/2,w+2*trim,.05,trim,'#98613c');
+    k.box(parent,x+w/2+sign*(w+trim)/2,y-.025,z+d/2,trim,.05,d,'#98613c');
+  }
+  const materials={rush:tatamiMaterial(),heri:bindingMaterial()};
+  // Each entry covers two grid squares. Rotate the grain with the mat and
+  // stagger joints, keeping four corners from meeting at the same point.
+  layMats(k,parent,materials,'Living',living,4,3,[
+    [0,0,1,2],[1,0,2,1],[3,0,1,2],[1,1,2,1],[0,2,2,1],[2,2,2,1]
+  ]);
+  layMats(k,parent,materials,'Study',{x:-1.1,z:12.60,w:2.10,d:3.50},2,4,[
+    [0,0,2,1],[0,1,1,2],[1,1,1,2],[0,3,2,1]
+  ]);
+  layMats(k,parent,materials,'Bedroom',{x:-9,z:12.60,w:4.05,d:3.50},4,4,[
+    [0,0,2,1],[2,0,2,1],[0,1,1,2],[1,1,2,1],
+    [3,1,1,2],[1,2,2,1],[0,3,2,1],[2,3,2,1]
+  ]);
 }
 
-// One fitted length of sakiori over a recessed underlay. It belongs to the
-// floor assembly and continues beneath the desk, shelves and sliding-door jambs.
-function buildStudyFloor(k,parent){
-  const w=2.10,d=3.50,x=-.05,z=14.35,top=.410,thickness=.014;
-  const underlay=k.box(parent,x,.359,z,w,.074,d,'#867660');
-  underlay.name='Study subfloor';
-  const canvas=document.createElement('canvas');canvas.width=600;canvas.height=1000;
-  const c=canvas.getContext('2d'),W=canvas.width,H=canvas.height;
-  c.fillStyle='#c2a278';c.fillRect(0,0,W,H);
-  for(let i=0;i<H;i+=3){
-    const wave=Math.sin(i*.037)+Math.cos(i*.093)*.7;
-    c.fillStyle=wave>0?'rgba(241,221,182,.28)':'rgba(123,94,72,.18)';
-    c.fillRect(0,i,W,1);
+// The diamond weave is mapped only to the two long hems of each mat.
+// The bevel and short ends remain separate faces, with no floating decals.
+function bindingMaterial(){
+  const canvas=document.createElement('canvas');canvas.width=256;canvas.height=64;
+  const c=canvas.getContext('2d');
+  c.fillStyle='#3f5057';c.fillRect(0,0,256,64);
+  c.fillStyle='#6e796f';c.fillRect(0,4,256,3);c.fillRect(0,57,256,3);
+  c.fillStyle='#b2a178';c.fillRect(0,10,256,1);c.fillRect(0,53,256,1);
+  c.lineWidth=2.4;c.strokeStyle='#b5a778';c.fillStyle='#968f72';
+  for(let x=32;x<256;x+=64){
+    c.beginPath();c.moveTo(x-22,32);c.lineTo(x,16);c.lineTo(x+22,32);c.lineTo(x,48);c.closePath();
+    c.stroke();c.fillRect(x-4,28,8,8);
   }
-  // The indigo bands run right through both jambs, like the ends of a loom roll.
-  for(const end of [0,1]){
-    const band=(offset,h,col)=>{c.fillStyle=col;c.fillRect(0,end?H-offset-h:offset,W,h);};
-    for(const [y,h,col] of [[18,3,'#967458'],[27,3,'#eee0bd'],[42,8,'#b87960'],[60,4,'#52696c'],
-      [72,36,'#637b7a'],[111,4,'#c4c4aa'],[120,3,'#576e70'],[132,3,'#aa805e']])band(y,h,col);
-    const cy=end?H-90:90;
-    c.lineWidth=2;c.strokeStyle='#d7c8a5';
-    for(let xx=-12;xx<W+18;xx+=22){
-      c.beginPath();c.moveTo(xx-7,cy);c.lineTo(xx,cy-4);c.lineTo(xx+7,cy);c.lineTo(xx,cy+4);c.closePath();c.stroke();
-    }
-  }
-  for(let j=0;j<W;j+=4){
-    c.fillStyle=j%8?'rgba(255,241,210,.18)':'rgba(85,67,55,.11)';c.fillRect(j,0,1,H);
-  }
-  const tex=new THREE.CanvasTexture(canvas);tex.colorSpace=THREE.SRGBColorSpace;tex.anisotropy=8;
-  const cloth=new THREE.MeshStandardMaterial({map:tex,roughness:.99,metalness:0});
-  const edge=k.mat('#a38c6d',{roughness:.98});
-  const geo=new THREE.BoxGeometry(w,thickness,d);
-  const carpet=new THREE.Mesh(geo,[edge,edge,cloth,edge,edge,edge]);
-  carpet.name='Study fitted sakiori';carpet.position.set(x,top-thickness/2,z);
-  carpet.receiveShadow=true;parent.add(carpet);
+  const map=new THREE.CanvasTexture(canvas);
+  map.wrapS=THREE.RepeatWrapping;map.colorSpace=THREE.SRGBColorSpace;map.anisotropy=8;
+  return new THREE.MeshStandardMaterial({map,roughness:.97,name:'Indigo cotton heri'});
 }
 
 // This is one continuous, neutral sample of fine woven fibres. Physical face
@@ -107,7 +109,7 @@ function tatamiMaterial(){
     const cross=Math.cos(tau*(7*v+.02*Math.sin(tau*2*u)));
     const n=z*size+x;
     const stitch=Math.max(0,cross)**5*(.5+.5*Math.sin(tau*(u*4+v*3.5))**2);
-    albedo[n]=Math.round(232+11*ridge+4.5*broad-9*stitch);
+    albedo[n]=Math.round(229+21*ridge+5*broad-14*stitch);
     relief[n]=Math.round(128+25*ridge+4*broad+8*stitch);
   }
   function repeat(bytes,monochrome){
@@ -125,32 +127,39 @@ function tatamiMaterial(){
     color:0xffffff,vertexColors:true,map:repeat(albedo,false),bumpMap:repeat(relief,true),
     bumpScale:.00028,roughness:.94,metalness:0
   });
-  mat.name='Igusa rush, cotton heri and pressed straw';
+  mat.name='Igusa rush and pressed straw';
   return mat;
 }
 
 // A fitted igusa mat, local X along its long axis and Z along its short
 // axis. Long bindings follow the broad face over the bevel and down the side.
 // Short ends reveal the pressed fibre and a slim dark fold of bottom paper.
-function makeMat(length,width,shade,phase){
-  const positions=[],colors=[],texcoords=[],patches=[];
-  const halfL=length/2,halfW=width/2,thick=.050,roll=.0030,lip=.0025,binding=.032,foot=.0009;
-  const dyes=['#d1c49a','#66746a','#b4a381','#8f8978'].map(c=>new THREE.Color(c));
+function appendMat(buffers,cx,cz,length,width,across,index){
+  const shade=across?[1,.985,.945]:[.882,.925,.878],phase=(index+1)*.173;
+  const tone=1+.019*Math.cos((index+1)*53.5);
+  const halfL=length/2,halfW=width/2,thick=.050,roll=.0030,lip=.0025,binding=.021,foot=.0009;
+  const dyes=['#e9d8a2','#525f61','#b4a381','#8f8978'].map(c=>new THREE.Color(c));
   const light=new THREE.Color(),normal=new THREE.Vector3();
   const v1=new THREE.Vector3(),v2=new THREE.Vector3();
-  function quad(a,b,c,d,slot,axis,desired,gain=1){
+  function quad(a,b,c,d,slot,axis,desired){
     v1.fromArray(b).sub(v2.fromArray(a));v2.fromArray(c).sub(new THREE.Vector3(...a));normal.crossVectors(v1,v2);
     const verts=normal.dot(desired)>=0?[a,b,c,a,c,d]:[a,c,b,a,d,c];
-    const dye=dyes[slot];
+    const dye=dyes[slot],gain=slot<2?tone:1;
+    const bound=slot===1&&axis==='floor';
+    const {positions,colors,texcoords}=bound?buffers.heri:buffers.rush;
     light.setRGB(dye.r*shade[0]*gain,dye.g*shade[1]*gain,dye.b*shade[2]*gain);
-    for(const p of verts){
-      positions.push(...p);patches.push(slot);colors.push(light.r,light.g,light.b);
-      const [x,y,z]=p;
+    for(const [x,y,z] of verts){
+      positions.push(cx+(across?x:z),y,cz+(across?z:-x));
+      if(bound){
+        texcoords.push((.5+x/(2*topL))*Math.round(length/.209),(topW-Math.abs(z))/(binding-roll));
+        continue;
+      }
+      colors.push(light.r,light.g,light.b);
       // The rush face has a fine crosswise rib. The edge core uses the same
       // neutral sample running horizontally in shallow compressed layers.
       if(slot===2)texcoords.push(y/.092+phase,z/.22);
       else if(slot===3)texcoords.push((y+x)/.16+phase,z/.18);
-      else if(axis==='floor')texcoords.push(x/(slot===1?.060:.088)+phase,z/.134+phase*.37);
+      else if(axis==='floor')texcoords.push(x/.183+phase,z/.194+phase*.37);
       else if(axis==='long')texcoords.push(x/.036+phase,(y+z)/.090);
       else texcoords.push(z/.052+phase,(y+x)/.090);
     }
@@ -178,29 +187,26 @@ function makeMat(length,width,shade,phase){
     quad([-halfL,.004,z],[halfL,.004,z],[halfL-foot,0,zb],[-halfL+foot,0,zb],3,'long',toward);
   }
   quad([-halfL+foot,0,-halfW+foot],[halfL-foot,0,-halfW+foot],[halfL-foot,0,halfW-foot],[-halfL+foot,0,halfW-foot],3,'floor',down);
-  const g=new THREE.BufferGeometry();
-  g.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(texcoords,2));
-  g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));g.setAttribute('fabricPatch',new THREE.Float32BufferAttribute(patches,1));
-  g.computeVertexNormals();g.computeBoundingBox();return g;
 }
 
-function buildSleepingRoom(k,parent){
-  const x0=-9,z0=12.60,width=4.05,depth=3.50,base=.360;
-  const room=new THREE.Group();room.name='Bedroom tatami';parent.add(room);
-  const backing=k.box(room,x0+width/2,.342,z0+depth/2,width,.036,depth,'#857758');
-  backing.name='Tatami fitted subfloor';
-  // The brown deck closes all hairline joints while the tops stay exactly
-  // level with the adjoining corridor and the two sliding-door thresholds.
-  const layouts=[[0,0,2,1],[2,0,2,1],[0,1,1,2],[1,1,2,1],
-    [3,1,1,2],[1,2,2,1],[0,3,2,1],[2,3,2,1]];
-  const tones=[[1,.977,.925],[.98,1,.978],[.91,.971,.91],[1,.965,.915],
-    [.90,.967,.895],[1,.993,.945],[.95,.983,.925],[1,.962,.91]];
-  const mat=tatamiMaterial(),seam=.002;
-  layouts.forEach(([col,row,cols,rows],i)=>{
-    const w=cols*width/4,d=rows*depth/4,across=w>d;
-    const pad=new THREE.Mesh(makeMat((across?w:d)-seam,(across?d:w)-seam,tones[i],i*.213),mat);
-    pad.name='Tatami mat '+String(i+1).padStart(2,'0');pad.geometry.name=pad.name+' · pressed fibre and heri';
-    pad.position.set(x0+(col+cols/2)*width/4,base,z0+(row+rows/2)*depth/4);
-    pad.rotation.y=across?0:Math.PI/2;pad.receiveShadow=pad.castShadow=true;room.add(pad);
+// Batch by room and material, independent of how many mats a room contains.
+function layMats(k,parent,materials,name,{x,z,w,d},nx,nz,layout){
+  const room=new THREE.Group();room.name=name+' tatami';parent.add(room);
+  k.box(room,x+w/2,.342,z+d/2,w,.036,d,'#857758').name='Tatami fitted subfloor';
+  const batch=()=>({positions:[],colors:[],texcoords:[]});
+  const buffers={rush:batch(),heri:batch()},seam=.002;
+  layout.forEach(([col,row,cols,rows],i)=>{
+    const a=cols*w/nx,b=rows*d/nz,across=cols>rows;
+    appendMat(buffers,x+(col+cols/2)*w/nx,z+(row+rows/2)*d/nz,
+      (across?a:b)-seam,(across?b:a)-seam,across,i);
   });
+  for(const [key,{positions,texcoords,colors}] of Object.entries(buffers)){
+    const geo=new THREE.BufferGeometry();
+    geo.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+    geo.setAttribute('uv',new THREE.Float32BufferAttribute(texcoords,2));
+    if(colors.length)geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+    geo.computeVertexNormals();
+    const mesh=new THREE.Mesh(geo,materials[key]);
+    mesh.name=room.name+' '+key;mesh.position.y=.360;mesh.receiveShadow=true;room.add(mesh);
+  }
 }

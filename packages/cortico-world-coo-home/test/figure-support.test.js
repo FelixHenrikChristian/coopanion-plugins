@@ -13,7 +13,7 @@ test('resting figures use their visible lower centre, independent of the pack fe
 
 test('resting placements retain per-furniture support and a bounded clearance; approaches remain on the floor',()=>{
   const items=getNavigationData().items;
-  for(const [id,height] of Object.entries({'living.sofa':.889,'living.rug':.434,'dining.dining':.921,'study.desk':.921,'bathroom.toilet':.886,'engawa.chair':.6525,'bedroom.bed':1.067,'bathroom.shower':.8835})){
+  for(const [id,height] of Object.entries({'living.sofa':.889,'living.rug':.504,'dining.dining':.921,'study.desk':.921,'bathroom.toilet':.886,'engawa.chair':.6525,'bedroom.bed':1.067,'bathroom.shower':.8835})){
     const item=items.find(i=>i.id===id);
     for(const action of item.actions){
       assert.equal(action.pose.anchorKind,'support',id);

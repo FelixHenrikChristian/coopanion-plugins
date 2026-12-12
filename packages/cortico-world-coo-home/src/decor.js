@@ -7,7 +7,7 @@ export const DECOR=Object.freeze({
   'bedroom.bed':styles('杏色绗被',[['indigo','靛蓝七宝',76],['camellia','绯红山茶',108]]),
   'bedroom.wardrobe':styles('樱木格门',[['walnut','胡桃木',88],['paper','白木障子',120]]),
   'living.sofa':styles('蜂蜜色棉麻',[['sage','抹茶绿',68],['persimmon','柿子橙',96]]),
-  'living.rug':styles('燕麦织毯',[['pine','松叶青',36],['sakura','樱吹雪',62]]),
+  'living.rug':styles('传统榻榻米',[['pine','松叶青',36],['sakura','樱吹雪',62]]),
   'living.coffeeTable':styles('蓝染暖桌',[['plum','梅花红',54],['moss','苔绿格纹',72]]),
   'dining.dining':styles('白橡木',[['chestnut','栗木与朱漆',82],['ash','浅木与蓝染',104]]),
   'study.desk':styles('山毛榉',[['teak','柚木与皮革',64],['ink','墨色书案',94]])
