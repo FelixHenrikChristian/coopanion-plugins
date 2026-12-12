@@ -38,8 +38,10 @@ test('a follow-up remembers the conversation and the action receipt after a larg
   const f=fixture({run:async({records,tools})=>{
     if(rawRecords){nextInput=records;return{text:'Neutral follow-up.',records:[]};}
     rawRecords=[];
-    for(const args of [{operation:'catalog'},{operation:'status'},{operation:'command',itemId:'living.tv',actionId:'tv'}]){
-      const call_id='call_'+args.operation;
+    // The streamlined furniture list is smaller. Include a second real catalog
+    // lookup so this test still crosses the large-tool-history threshold.
+    for(const args of [{operation:'catalog'},{operation:'status'},{operation:'catalog'},{operation:'command',itemId:'living.tv',actionId:'tv'}]){
+      const call_id='call_'+args.operation+(args.operation==='catalog'?rawRecords.length:'');
       const {text:output}=await tools[0].handler(args,{role:'worlds.coo-home',callId:call_id});
       rawRecords.push({version:2,item:{type:'function_call',name:'coo_home',call_id,arguments:JSON.stringify(args)},context:{}},
         {version:2,item:{type:'function_call_output',call_id,output},context:{}});
@@ -277,7 +279,7 @@ test('turning off desktop reports withdraws queued and in-flight reminders',asyn
   assert.equal(queue.size,0);assert.equal(brain.state.harvestOffer,null);await brain.stop();
 });
 
-test('television invites respect evening leisure, quiet hours, offline expiry and the shared daily report budget',async t=>{
+test('personal wishes respect evening leisure, quiet hours, offline expiry and the shared daily report budget',async t=>{
   const hour=3_600_000,start=Date.UTC(2030,0,2,18);let now=start;
   const archive=[],queue=new Set(),store=memory(),view={autonomy:true,paused:false,manualUntil:0,current:null,queue:[],schedule:{next:null},needs:{energy:80,hunger:80,hygiene:80,comfort:80},moments:[],garden:{plots:[],events:[]}};
   const options={clock:()=>now,timezone:'UTC',store,context:()=>view,model:{run(){assert.fail('A home model is not needed');}},
@@ -292,18 +294,18 @@ test('television invites respect evening leisure, quiet hours, offline expiry an
   view.needs.hunger=20;await brain.report();view.needs.hunger=80;
   view.schedule.next={itemId:'dining.dining',actionId:'eat'};await brain.report();view.schedule.next=null;
   assert.equal(archive.length,0);await brain.report();
-  assert.equal(archive.length,1);assert.equal(brain.state.usage.reports,1);assert.ok(brain.televisionInvitation(view));
+  assert.equal(archive.length,1);assert.equal(brain.state.usage.reports,1);assert.ok(brain.pendingWish(view));
   await brain.stop();brain=new HomeBrain(options);await brain.start();await brain.report();assert.equal(archive.length,1);
-  now+=30*60000;await brain.report();assert.equal(queue.size,0);assert.equal(brain.televisionInvitation(view),null);
-  now=start+24*hour+hour;await brain.report();assert.equal(archive.length,1,'next evening should be quiet');
+  now+=30*60000;await brain.report();assert.equal(queue.size,0);assert.equal(brain.pendingWish(view),null);
+  now=start+2*hour+30*60000;await brain.report();assert.equal(archive.length,1,'one wish per day');
   now=start+48*hour+4*hour;await brain.report();assert.equal(archive.length,1);
   now=start+72*hour+2*hour+55*60000;await brain.report();assert.equal(archive.length,2);
-  assert.equal(archive[1].meta.tvOffer.expiresAt-now,5*60000,'the displayed deadline ends at 21:00');
-  assert.notEqual(archive[0].meta.tvOffer.id,archive[1].meta.tvOffer.id);
-  await brain.settings({desktopReports:false});assert.equal(queue.size,0);assert.equal(brain.state.tvOffer,null);
+  assert.equal(archive[1].meta.wishOffer.expiresAt-now,5*60000,'the displayed deadline ends at 21:00');
+  assert.notEqual(archive[0].meta.wishOffer.id,archive[1].meta.wishOffer.id);
+  await brain.settings({desktopReports:false});assert.equal(queue.size,0);assert.equal(brain.state.wishOffer,null);
 });
 
-test('an archived television invite with an unacknowledged save is withdrawn during quiet hours after restart',async t=>{
+test('an archived personal wish with an unacknowledged save is withdrawn during quiet hours after restart',async t=>{
   const start=Date.UTC(2030,0,2,18);let now=start,fail=false;
   const archive=[],queued=new Set(),disk=memory();
   const options={clock:()=>now,timezone:'UTC',
@@ -312,25 +314,25 @@ test('an archived television invite with an unacknowledged save is withdrawn dur
     host:{pushEvent:async e=>{archive.push({...e,cursor:1});queued.add(1);return{cursor:1};},
       withdrawPending:async id=>queued.delete(id),store:{range:({senderKey})=>archive.filter(e=>e.senderKey===senderKey)}}};
   let brain=new HomeBrain(options);await brain.start();
-  now+=3_600_000;fail=true;await assert.rejects(brain.report());assert.equal(queued.size,1);assert.ok(disk.read().outbox.tvOffer);
+  now+=3_600_000;fail=true;await assert.rejects(brain.report());assert.equal(queued.size,1);assert.ok(disk.read().outbox.wishOffer);
   await brain.stop();fail=false;now+=4*3_600_000;brain=new HomeBrain(options);await brain.start();t.after(()=>brain.stop());
   await brain.report();assert.equal(queued.size,0);assert.equal(archive.length,1);
-  assert.equal(brain.state.outbox,null);assert.equal(brain.televisionInvitation(options.context()),null);
+  assert.equal(brain.state.outbox,null);assert.equal(brain.pendingWish(options.context()),null);
 });
 
-test('a mature crop question takes priority over a queued television invitation',async t=>{
+test('a mature crop question takes priority over a queued personal wish',async t=>{
   let now=Date.UTC(2030,0,2,18);
   const queue=new Set(),archive=[],view={autonomy:true,manualUntil:0,current:null,needs:{energy:90,hunger:90,hygiene:90,comfort:90},garden:{events:[],plots:[]}};
   const brain=new HomeBrain({clock:()=>now,timezone:'UTC',store:memory(),context:()=>view,
     host:{pushEvent:async e=>{const cursor=archive.length+1;archive.push(e);queue.add(cursor);return{cursor};},
       withdrawPending:async id=>queue.delete(id),store:{range:()=>[],get:cursor=>archive[cursor-1]}}});
   await brain.start();t.after(()=>brain.stop());
-  now+=3_600_000;await brain.report();assert.ok(brain.televisionInvitation(view));assert.equal(queue.size,1);
+  now+=3_600_000;await brain.report();assert.ok(brain.pendingWish(view));assert.equal(queue.size,1);
   view.garden.plots.push({id:'plot-2',cycle:1,cropId:'tomato',stage:'ripe'});
   view.garden.events.push({id:'garden:plot-2:1:ripe',kind:'ripe',plotId:'plot-2',cycle:1,cropId:'tomato',at:now});
   now+=16*60000;await brain.report();
   assert.equal(archive.length,2);assert.equal(queue.size,1);assert.ok(archive[1].meta.harvestOffer?.id);
-  assert.equal(archive[1].meta.tvOffer,undefined);assert.equal(brain.televisionInvitation(view),null);
+  assert.equal(archive[1].meta.wishOffer,undefined);assert.equal(brain.pendingWish(view),null);
 });
 
 test('future chat and brain versions block writes and preserve all original files',async t=>{

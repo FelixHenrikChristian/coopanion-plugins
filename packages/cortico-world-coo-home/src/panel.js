@@ -6,6 +6,9 @@ import {createBackpackPanel} from './backpack-panel.js';
 import {createCommercePanel} from './commerce-panel.js';
 import {createHomeAudio} from './audio.js';
 import {icon} from './ui-icons.js';
+import {createNotebook} from './notebook-panel.js';
+import {createCustomizationPanel} from './customization-panel.js';
+import {interactiveItem} from './activities.js';
 
 export async function mount(ctx){
   const abort=new AbortController(),signal=abort.signal;
@@ -17,33 +20,43 @@ export async function mount(ctx){
   const notice=text=>{if(!signal.aborted)status.textContent=text;};
   const frameMs=1000/60;
   let frameHandle=null,stream=null,disposed=false,disposal=null,elapsed=0,renderBudget=frameMs,lastVisible=false,hideItem=null;
-  let scene=null,actor=null,lifePanel=null,chatPanel=null,backpack=null,commerce=null,audio=null;
+  let scene=null,actor=null,lifePanel=null,chatPanel=null,backpack=null,commerce=null,audio=null,customize=null,notebook=null;
   function feedback(text){if(signal.aborted)return;item.textContent=text;item.hidden=false;clearTimeout(hideItem);hideItem=setTimeout(()=>{item.hidden=true;},3500);}
   function dispose(){
     if(disposed)return disposal;disposed=true;abort.abort();
     ctx.signal.removeEventListener('abort',stop);clearTimeout(hideItem);
-    stream?.dispose();frameHandle?.dispose();lifePanel?.dispose();chatPanel?.dispose();backpack?.dispose();commerce?.dispose();actor?.dispose();
+    notebook?.dispose();customize?.dispose();stream?.dispose();frameHandle?.dispose();lifePanel?.dispose();chatPanel?.dispose();backpack?.dispose();commerce?.dispose();actor?.dispose();
     disposal=Promise.all([scene?.dispose(),audio?.dispose()]);root.remove();
     return disposal;
   }
   try{
-    scene=createNeighborhood({root:stage,autoStart:false,onItem(value){lifePanel?.selectItem(value);}});
+    scene=createNeighborhood({root:stage,autoStart:false,interactiveItem,onItem(value){if(!customize?.open)lifePanel?.selectItem(value);}});
     root.dataset.itemCount=String(scene.listItems().length);
     audio=createHomeAudio({ctx,signal,onTalk:()=>actor?.talk()});
     actor=createFigureLayer({root:stage,scene,signal,onStatus:notice,onSound:event=>audio.playFigureSound(event)});
     function showCommerce(kind,options){backpack?.close();return commerce.show(kind,options);}
     function receiveLife(state){
       if(signal.aborted||!state?.life)return;lifePanel.receive(state);const life=lifePanel.getState();if(!life)return;
-      backpack?.receive(life);commerce?.receive(life);
+      backpack?.receive(life);commerce?.receive(life);customize?.receive(life);notebook?.receive(life);
       const wallet=root.querySelector('[data-testid=home-wallet]');wallet.querySelector('strong').textContent=life.wallet?life.wallet.balance.toLocaleString('zh-CN'):'—';wallet.title=life.wallet?`可用 ${life.wallet.available} 金币${life.wallet.reserved?` · 预留 ${life.wallet.reserved}`:''}`:'正在读取金币';
     }
     commerce=createCommercePanel({root,ctx,signal,feedback,onState:receiveLife});
-    lifePanel=createLifePanel({root,scene,actor,ctx,signal,send:text=>stream?.send(text),feedback,onCommerce:showCommerce,onCatalog:result=>{commerce.setCatalog(result);backpack?.setCatalog(result.economy);}});
+    lifePanel=createLifePanel({root,scene,actor,ctx,signal,send:text=>stream?.send(text),feedback,onStageTap:()=>customize?.close(),onHomeOption(kind,entry){
+      if(kind==='album')notebook.show('album');else customize.displayDecor(entry);
+    },onCommerce:showCommerce,onCatalog:result=>{commerce.setCatalog(result);backpack?.setCatalog(result.economy);}});
     chatPanel=createChatPanel({root,ctx,signal,feedback,onReply:(text,options)=>{void audio.speak(text,options).catch(()=>{});}});
     backpack=createBackpackPanel({root,signal,onCook:(itemId,button,onDismiss)=>showCommerce('cook',{itemId,button,onDismiss}),onShop:button=>showCommerce('buy',{button}),onUse:(value,button)=>{if(showCommerce('consume',{button,itemId:value.id}))void commerce.submit();}});
     const backpackButton=document.createElement('button');backpackButton.type='button';backpackButton.className='coo-tool-button';backpackButton.dataset.testid='home-backpack';backpackButton.title='查看物品与收获背包';backpackButton.setAttribute('aria-expanded','false');backpackButton.innerHTML=`${icon('backpack')}<span>背包</span>`;
     root.querySelector('[data-testid=home-fullscreen]').before(backpackButton);
     backpackButton.addEventListener('click',()=>{commerce.close();if(backpack.open)backpack.close();else backpack.show(backpackButton);},{signal});
+    const options={root,ctx,scene,signal,feedback,onState:receiveLife,beforeOpen(){
+      chatPanel.close();backpack.close();commerce.close();lifePanel.closeMenu();
+    }};
+    customize=createCustomizationPanel(options);
+    notebook=createNotebook(options);
+    root.querySelector('.coo-home-toolbar-actions').addEventListener('click',event=>{
+      if(event.target.closest('[data-testid=home-notebook],[data-testid=home-chat-toggle],[data-testid=home-backpack]'))customize.close();
+    },{signal,capture:true});
     for(const name of ['pointerdown','keydown'])root.addEventListener(name,event=>{if(event.isTrusted)void audio.unlock();},{signal,capture:true});
     const button=root.querySelector('[data-testid=home-fullscreen]');
     const follow=root.querySelector('[data-testid=home-follow]');

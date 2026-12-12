@@ -82,7 +82,7 @@ try{
   assert.ok(declaration,'Home page appears in official WebUI manifest');
   const initial=await until(async()=>{const value=await json(origin,statusPath);return value.appearance?.connected&&value;},'initial appearance');
   assert.equal(initial.phase,'life');assert.equal(initial.appearance.descriptor.skin.figure,'fixture-round');
-  assert.equal(initial.life.version,7);
+  assert.equal(initial.life.version,8);
   assert.equal(initial.life.garden.plots.length,8);
   assert.ok(initial.life.garden.plots.filter(plot=>!process.argv.includes('--report-only')||plot.id!=='plot-8').every(plot=>plot.stage==='empty'&&plot.cropId===null));
 
@@ -210,9 +210,12 @@ try{
   await json(origin,'/api/worlds/activation',{id:'desktop-pet',enabled:true});
   await until(()=>feed.values.findLast(value=>value.appearance)?.appearance.connected===true,'automatic reconnect');
   report.checks.reconnect='Desktop-pet stop/start recovers automatically';
-  const pending=await invoke('command',[{itemId:'plot-1',actionId:'sow',cropId:'spring-onion'}]);
+  // A consented wish may already have planted the first plot.
+  const empty=(await invoke('status')).life.garden.plots.find(p=>p.stage==='empty');
+  assert.ok(empty);
+  const pending=await invoke('command',[{itemId:empty.id,actionId:'sow',cropId:'spring-onion'}]);
   assert.equal(pending.life.current.source,'manual');
-  assert.equal(pending.life.garden.plots.find(plot=>plot.id==='plot-1').stage,'empty','Accepting a sowing task must not immediately plant the crop');
+  assert.equal(pending.life.garden.plots.find(plot=>plot.id===empty.id).stage,'empty','Accepting a sowing task must not immediately plant the crop');
   await provider.plan({id:'world-stop',steps:[{text:'This stopped World reply must not be saved.',delayMs:10000}]});
   await invoke('chatSend',[{text:'NEUTRAL_WORLD_STOP',clientId:'neutral-world-stop'}]);
   await until(async()=>(await provider.audit()).some(row=>row.kind==='request'&&row.plan==='world-stop'),'in-flight chat before World stop');
@@ -224,8 +227,8 @@ try{
   const restored=await json(origin,statusPath);
   assert.equal(restored.life.current.id,pending.life.current.id,'Home did not restore the persisted in-progress activity');
   assert.equal(restored.life.autonomy,false);
-  assert.equal(restored.life.version,7);
-  assert.equal(restored.life.garden.plots.find(plot=>plot.id==='plot-1').stage,'empty');
+  assert.equal(restored.life.version,8);
+  assert.equal(restored.life.garden.plots.find(plot=>plot.id===empty.id).stage,'empty');
   assert.equal(restored.life.current.cropId,'spring-onion');
   assert.ok(!restored.chat.messages.some(message=>message.text.includes('must not be saved')));
   if(report.checks.desktopReport){
@@ -233,7 +236,7 @@ try{
     assert.equal(events.events.filter(event=>event.senderKey===report.checks.desktopReport.senderKey).length,1,'Restart redelivered an official garden report');
     report.checks.desktopReport.restartDidNotDuplicate=true;
   }
-  report.checks.garden='Eight empty plots loaded; a saved sowing task and selected crop remain pending through a real World stop/start';
+  report.checks.garden='Eight plots loaded; a saved sowing task and selected crop remain pending through a real World stop/start';
   report.checks.lifecycle='Disable closes the panel stream; reenable restores the saved independent home task and appearance watcher';
   console.log(JSON.stringify(report,null,2));
 }catch(error){

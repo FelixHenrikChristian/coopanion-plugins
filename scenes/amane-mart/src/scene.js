@@ -26,8 +26,11 @@ import {getNavigationData,getActionSlots} from './navigation-data.js';
 import {createNavigationQuery} from './navigation-query.js';
 import {createPlotVisuals} from './plot-visuals.js';
 import {buildingAt} from './commerce-spaces.js';
+import {createFurnitureStyles} from './furniture-styles.js';
+import {atmosphereOptions,resolveAtmosphere} from './season-clock.js';
+import {buildSeasonalStreet} from './seasonal-street.js';
 
-export function createNeighborhood({root,onItem=()=>{},onView=()=>{},reducedMotion,autoStart=true}={}){
+export function createNeighborhood({root,onItem=()=>{},onView=()=>{},reducedMotion,autoStart=true,interactiveItem=()=>true,atmosphere={}}={}){
 if(!root?.appendChild)throw new TypeError('A scene root element is required');
 const ownerWindow=root.ownerDocument.defaultView;
 reducedMotion??=ownerWindow.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -57,20 +60,23 @@ const plotBeds=buildHomeGrounds(kit,registry.register);
 buildStationRow(kit);
 const shell=buildHomeShell(kit);
 const furnitureVisuals=buildHomeFurniture(kit,registry.register);
+registry.link('corridor.gallery',scene.getObjectByName('Corridor postcard'));
+const dressStreet=buildSeasonalStreet(kit,scene,shell,shopShell,teaShell);
 const navigationQuery=createNavigationQuery(getNavigationData());
 const roomLights=kit.group('雨庭 · 室内灯',1.9);
 // Local pools from the reading lamp, bedside paper lamp, dining pendant and service area.
 for(const [x,y,z,power,reach,color] of [
-  [-8.68,1.75,10.69,4.6,4.9,0xffc894],
-  [-6.83,1.26,13.45,3.5,4.0,0xffc88e],
+  [-8.34,1.94,10.47,5.45,5.3,0xffb970],
+  [-6.83,1.44,13.45,4.2,4.3,0xffbd76],
   [-3.24,2.27,9.52,6.8,5.7,0xffdaa1],
-  [-.39,2.35,14.73,6.8,5.7,0xffdfb0]
+  [-.25,2.35,14.73,6.4,5.7,0xffd296],
+  [-2.336,2.32,14.08,4.82,4.20,0xffb86d]
 ]){
   const light=new THREE.PointLight(color,power,reach,2);
   if(x===-6.83)light.userData.furniturePowerId='bedroom.bedside';
   light.position.set(x,y,z);roomLights.add(light);
 }
-makeNightSky(scene);
+const night=makeNightSky(scene);
 
 const sky=new THREE.HemisphereLight(0xa1b7eb,0x483347,.61);
 const moon=new THREE.DirectionalLight(0x97b4ec,1.06);
@@ -142,12 +148,32 @@ function fittedDistance(aspect) {
 }
 const weather=makeWeather(scene,renderer,camera,roadStage);
 let finishOnRequest=false,hover=null;
+let climate=null,calendar=null,calendarMinute=-1;
+function syncAtmosphere(){
+  calendarMinute=Math.floor(Date.now()/60000);
+  const next=resolveAtmosphere(calendar);
+  if(climate&&Object.keys(next).every(key=>next[key]===climate[key]))return;
+  climate=next;dressStreet(next);weather.setWeather(next.weather);night.setWeather(next.weather);
+  Object.assign(canvas.dataset,next);
+  renderer.shadowMap.needsUpdate=true;actorMaskRevision++;weather.invalidate();hover?.invalidate();
+}
+function setAtmosphere(value){
+  if(disposed)return;
+  calendar=atmosphereOptions(value);syncAtmosphere();
+}
+setAtmosphere(atmosphere);
 const homeView=createHomeView({camera,controls,shell,commercialShells:[shopShell,teaShell],button,onView,reducedMotion,signal,items:registry.items(),finishAssembly(){finishOnRequest=true;},onChange(mode){
-  actorMaskRevision++;wallRevision++;lightsDirty=true;renderer.shadowMap.needsUpdate=true;weather.setHomeOpen(mode!=='exterior');weather.invalidate();hover?.invalidate();
+  actorMaskRevision++;wallRevision++;lightsDirty=true;renderer.shadowMap.needsUpdate=true;weather.setOpenRoofs(...[shell,shopShell,teaShell].map(v=>v.roof[0].userData.homeVisible===false));weather.invalidate();hover?.invalidate();
 }});
 const follow=createCameraFollow({camera,controls,onChange:()=>weather.invalidate()});
-const catalog=registry.connect(canvas,camera,scene,homeView,{onItem(item){if(item.room!=='garden')homeView.setActiveBuilding(item.building??'home');onItem(item);},signal});
-hover=createInteractionHover({canvas,camera,getObject:catalog.getObject,pickSurface,getViewport:()=>viewport,signal});
+const catalog=registry.connect(canvas,camera,scene,homeView,{onItem(item){if(!interactiveItem(item.id))return;if(item.room!=='garden')homeView.setActiveBuilding(item.building??'home');onItem(item);},signal});
+const styles=createFurnitureStyles(catalog.getObject);
+function setFurnitureStyles(equipped){
+  if(!disposed&&styles.apply(equipped))weather.invalidate();
+}
+hover=createInteractionHover({canvas,camera,getObject:catalog.getObject,pickSurface(x,y){
+  const hit=pickSurface(x,y);return hit?.itemId&&interactiveItem(hit.itemId)?hit:null;
+},getViewport:()=>viewport,signal});
 const onControlChange=()=>{actorMaskRevision++;weather.invalidate();hover.invalidate();};
 controls.addEventListener('change',onControlChange);
 const onControlStart=()=>canvas.classList.add('moving');
@@ -207,6 +233,7 @@ function assembly(time){
 }
 function update(stamp=ownerWindow.performance.now()){
   if(disposed||viewport.width<=0||viewport.height<=0)return;
+  if(Math.floor(Date.now()/60000)!==calendarMinute)syncAtmosphere();
   if(!ready){began=stamp;ready=true;}
   const elapsed=(stamp-began)/1000;
   const t=isReduced||finishOnRequest?maxDuration:elapsed;
@@ -351,6 +378,7 @@ return Object.freeze({
   setActorPosition,setActiveBuilding(id){if(!disposed)homeView.setActiveBuilding(id);},
   getBuildingState(){return {...homeView.getBuildingState(),actorBuilding,door:shopShell.getDoorState()};},
   getNavigationData,getActionSlots,setFurnitureVisuals,getFurnitureVisuals:furnitureVisuals.getFurnitureVisuals,
+  setAtmosphere,getAtmosphere:()=>({...climate}),setFurnitureStyles,getFurnitureStyles:styles.get,
   setGalleryPostcard,getGalleryPostcard:shell.galleryPostcard.getGalleryPostcard,
   setPlotVisuals,getPlotVisuals:plotVisuals.getPlotVisuals,
   update,start,stop,resize,dispose,renderActorMask:mask.render,getActorMaskRevision:()=>actorMaskRevision,getWallRevision:()=>wallRevision,

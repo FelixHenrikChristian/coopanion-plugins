@@ -3,7 +3,7 @@ import * as THREE from 'three';
 // A painted band of distant city light under a low rain ceiling. The
 // horizon follows the view direction while the lower field holds the model.
 export function makeNightSky(scene) {
-  const uniforms={viewRotation:{value:new THREE.Matrix3()}, viewScale:{value:new THREE.Vector2()},mistElevation:{value:-.285}};
+  const uniforms={viewRotation:{value:new THREE.Matrix3()}, viewScale:{value:new THREE.Vector2()},mistElevation:{value:-.285},snowHaze:{value:0}};
   const sky=new THREE.Mesh(new THREE.PlaneGeometry(2,2),new THREE.ShaderMaterial({
     uniforms,depthTest:false,depthWrite:false,toneMapped:false,
     vertexShader:`varying vec2 screen;
@@ -11,7 +11,7 @@ export function makeNightSky(scene) {
     fragmentShader:`
       uniform mat3 viewRotation;
       uniform vec2 viewScale;
-      uniform float mistElevation;
+      uniform float mistElevation,snowHaze;
       varying vec2 screen;
       float hash(vec2 p){
         vec3 q=fract(vec3(p.xyx)*.1031);
@@ -32,6 +32,7 @@ export function makeNightSky(scene) {
         float warm=.5+.5*dot(az,normalize(vec2(-.9,-.15)));
         vec3 haze=mix(vec3(.116,.174,.261),vec3(.183,.165,.239),warm);
         vec3 rgb=vec3(.007,.011,.029)+vec3(.018,.027,.056)*dome;
+        rgb+=vec3(.024,.047,.074)*snowHaze*(.42+clouds*dome);
         rgb+=haze*band*(.69+.24*clouds);
         rgb+=vec3(.022,.017,.032)*(clouds-.45)*dome;
         rgb*=1.-.24*smoothstep(.48,1.53,length(screen*vec2(.91,.78)));
@@ -48,4 +49,5 @@ export function makeNightSky(scene) {
     uniforms.mistElevation.value=-.286+Math.min(0,pitch+.36)*.84;
   };
   scene.add(sky);
+  return {setWeather(kind){uniforms.snowHaze.value=Number(kind==='snow');}};
 }

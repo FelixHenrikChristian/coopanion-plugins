@@ -5,7 +5,7 @@ import {layHomeFloor} from './home-floor.js';
 import {dressStudyWalls} from './study-walls.js';
 
 const floorY=.41, wallTop=3.03;
-const limestone='#d7d9d1', putty='#e2ddd3', bronze='#948774', aluminium='#818d91';
+const limestone='#d7d9d1', putty='#e9d6bc', bronze='#948774', aluminium='#818d91';
 const ink='#34414a', graphite='#546169', slate='#46535d', birch='#bb9f80';
 const warm={emissive:'#ffbe86',intensity:.89};
 const mint={emissive:'#68cabb',intensity:.74};
@@ -71,8 +71,8 @@ export function buildHomeShell(k){
     const l=b-a,h=y1-y0;if(l<.003||h<.003)return;
     box(g,(a+b)/2,(y0+y1)/2,0,l,h,outer?.126:.098,outer?limestone:putty);
     if(y0<.52){
-      box(g,(a+b)/2,y0+.052,-.062,l,.096,.032,'#b5aea2');
-      if(outer)darkTiles(g,a,b,y0,Math.min(y1,.898));else box(g,(a+b)/2,y0+.052,.062,l,.096,.029,'#b5aea2');
+      box(g,(a+b)/2,y0+.052,-.062,l,.096,.032,'#a07959');
+      if(outer)darkTiles(g,a,b,y0,Math.min(y1,.898));else box(g,(a+b)/2,y0+.052,.062,l,.096,.029,'#a07959');
     }
     if(outer&&l>.43&&h>.35){
       const rows=Math.max(1,Math.floor(h/.91)),cols=Math.max(1,Math.round(l/.98));
@@ -85,7 +85,7 @@ export function buildHomeShell(k){
   }
   function opening(g,o,outer){
     const {a,b,sill,head,style}=o,w=b-a,h=head-sill,u=(a+b)/2,y=(sill+head)/2;
-    const frame=outer?ink:'#8b8274',v=outer?.146:.112;
+    const frame=outer?ink:'#926344',v=outer?.146:.112;
     for(const pos of [a,b])box(g,pos,y,0,.054,h+.063,v,frame);
     box(g,u,head+.013,0,w+.085,.073,v,frame);
     if(style==='open')return;
@@ -371,9 +371,9 @@ export function buildHomeShell(k){
     f.position.set(x,1.844,-.115);f.rotation.y=Math.PI;bedHead.add(f);
   });
   box(bedHead,1.074,1.506,-.107,1.279,.033,.147,cedar[1]);
-  wall('study hall partition',[-1.10,12.60],[1,12.60],false,[num(.17,1.90,.41,2.49,'open')],1.57);
-  wall('bath hall partition',[1,12.60],[3,12.60],false,[num(.40,1.76,.41,2.46,'slider')],1.57);
-  wall('bedroom kitchen partition',[-4.95,12.60],[-4.95,16.10],false,[],1.61);
+  const studyDoor=wall('study hall partition',[-1.10,12.60],[1,12.60],false,[num(.17,1.90,.41,2.49,'open')],1.57);
+  const bathDoor=wall('bath hall partition',[1,12.60],[3,12.60],false,[num(.40,1.76,.41,2.46,'slider')],1.57);
+  const kitchenWest=wall('bedroom kitchen partition',[-4.95,12.60],[-4.95,16.10],false,[],1.61);
   const studyWest=wall('study kitchen partition',[-1.10,12.60],[-1.10,16.10],false,[],1.61);
   dressStudyWalls(k,study,studyWest);
   wall('bath study partition',[1,12.60],[1,16.10],false,[],1.61);
@@ -422,6 +422,98 @@ export function buildHomeShell(k){
     for(const t of [.14,.86])box(entryScreen,start+width*t,2.689,-.162,.047,.068,.029,'#536f75');
   }
   norenHalf(1.641,.409,false);norenHalf(2.757,.355,true);
+
+  // Joinery always belongs to its wall. In cutaway mode the printed linen,
+  // rails, shades and their brackets leave with the plaster behind them.
+  function transom(g,start,end,y,inside=-1){
+    const center=(start+end)/2,span=end-start,z=inside*.089;
+    box(g,center,y,z,span,.206,.056,'#734835');
+    box(g,center,y,z*1.39,span-.06,.155,.019,'#e8b678',{emissive:'#f4a358',intensity:.33});
+    const bays=Math.round(span/.38),w=(span-.056)/bays;
+    for(let i=0;i<bays;i++){
+      const x=start+.028+(i+.5)*w;
+      for(const side of [-1,1]){
+        const diag=box(g,x+side*w*.25,y,z*1.59,Math.hypot(.15,w*.5),.018,.024,'#8e5638');
+        diag.rotation.z=-side*Math.atan2(.15,w*.5);
+      }
+      box(g,x,y,z*1.62,.014,.168,.022,'#865239');
+      if(i)box(g,x-w*.5,y,z*1.61,.024,.168,.027,'#875234');
+    }
+    for(const offset of [-.105,.105])box(g,center,y+offset,z*1.36,span+.044,.038,.089,'#9c6a48');
+  }
+  for(const [g,span] of [[streetLiving,4.05],[dining,3.85],[entry,4.10],[livingGarden,4.3],[bedroomGarden,3.5],
+    [bed,4.05],[kitchen,3.85],[study,2.1],[side,4.30]]){
+    box(g,span/2,2.957,-.088,span,.139,.112,'#805037');
+    box(g,span/2,2.885,-.129,span,.022,.05,'#ca9158');
+    for(const x of [.086,span-.086])box(g,x,1.647,-.077,.080,2.483,.044,'#9b6848');
+  }
+  transom(livingGarden,.684,3.247,2.741);transom(bedroomGarden,.588,2.954,2.76);
+  transom(entry,1.245,3.383,2.721);
+  transom(bedHead,2.397,3.78,2.69,1);
+  transom(studyDoor,.156,1.92,2.69,-1);
+  transom(bathDoor,.379,1.775,2.69,-1);
+
+  function bambooShade(g,a,b,top,count){
+    const pitch=.037,x=(a+b)/2;
+    for(let i=0;i<count;i++)box(g,x,top-i*pitch,-.191,b-a,.032,.016,i%2?'#af7950':'#ca9261');
+    for(const u of [a+.081,b-.081])box(g,u,top-count*pitch*.5,-.203,.013,pitch*(count+1),.009,'#613d30');
+    const rod=cyl(g,x,top-count*pitch,-.19,.036,.036,b-a+.05,'#8b5739',{segments:9});
+    rod.rotation.z=Math.PI/2;
+  }
+  bambooShade(dining,.431,3.32,2.591,6);bambooShade(streetLiving,1.064,3.296,2.602,5);
+  bambooShade(kitchen,2.33,3.61,2.644,7);
+  gatheredLinen(bedroomGarden,2.887,-.151,-1);
+  // Split curtain over the bath, dyed with a plum blossom crest.
+  const textile=document.createElement('canvas');textile.width=384;textile.height=224;
+  const dye=textile.getContext('2d');dye.fillStyle='#9a493d';dye.fillRect(0,0,384,224);
+  dye.fillStyle='#793832';for(let x=0;x<384;x+=4)dye.fillRect(x,0,1,224);
+  dye.fillStyle='#f6dfb6';
+  for(const x of [72,312]){
+    for(let j=0;j<5;j++){
+      const a=Math.PI*.4*j;dye.beginPath();dye.arc(x+Math.sin(a)*22,109+Math.cos(a)*22,17,0,Math.PI*2);dye.fill();
+    }
+    dye.fillStyle='#b9573a';dye.beginPath();dye.arc(x,109,8,0,Math.PI*2);dye.fill();dye.fillStyle='#f6dfb6';
+  }
+  for(const y of [191,201])dye.fillRect(0,y,384,3);
+  const map=new THREE.CanvasTexture(textile);map.colorSpace=THREE.SRGBColorSpace;
+  const curtain=new THREE.MeshStandardMaterial({map,roughness:1,side:THREE.DoubleSide,emissive:'#9c4730',emissiveIntensity:.09});
+  box(bathDoor,1.08,2.506,-.127,1.546,.044,.059,'#6b4134');
+  for(let j=0;j<2;j++){
+    const sheet=new THREE.PlaneGeometry(.526,.441,14,1);
+    const {position,uv}=sheet.attributes;
+    for(let i=0;i<position.count;i++){
+      const u=uv.getX(i),fold=Math.sin(Math.PI*4.7*u+j);
+      position.setZ(i,.015*fold);position.setY(i,position.getY(i)+.009*fold);uv.setX(i,(u+j)*.5);
+    }
+    sheet.computeVertexNormals();
+    const flap=new THREE.Mesh(sheet,curtain);flap.position.set(j?1.467:.688,2.278,-.137);bathDoor.add(flap);
+  }
+  // Warm timber recesses on the side of the kitchen that faces the pantry.
+  for(const wall of [studyWest,kitchenWest]){
+    const direction=wall===studyWest?1:-1;
+    box(wall,1.75,2.94,.074*direction,3.46,.121,.066,'#8c5a3b');
+    box(wall,1.75,.54,.068*direction,3.46,.216,.034,'#ae7853');
+    for(const x of [.119,3.389])box(wall,x,1.691,.072*direction,.069,2.42,.066,'#a36d4b');
+  }
+  // A little cedar rack over the stove and an enamel task light underneath it.
+  box(studyWest,1.574,2.175,.201,1.626,.058,.303,'#ab7850');
+  box(studyWest,1.574,2.133,.292,1.401,.033,.055,'#ffdda5',{emissive:'#ffbd73',intensity:1.1});
+  for(const x of [.869,2.26])box(studyWest,x,2.064,.207,.043,.193,.238,'#87573c');
+  for(let i=0;i<6;i++){
+    const x=1.013+i*.221,h=.17+.04*(i%3);
+    cyl(studyWest,x,2.205+h/2,.191,.084,.084,h,['#73948a','#ded1ae','#ac5a40'][i%3],{segments:12});
+    cyl(studyWest,x,2.219+h,.191,.086,.086,.036,'#77533d',{segments:12});
+    box(studyWest,x,2.30,.276,.063,.089,.007,'#fae5bc');
+  }
+  // The path to the veranda stays open, including when the shoji is visible.
+  paperSconce(kitchenWest,2.918,1.866,-.102,-1);
+  paperSconce(streetLiving,3.872,1.936,-.103,-1);
+  paperSconce(entry,1.03,1.863,-.108,-1);
+  paperSconce(bedHead,2.103,1.879,.128,1);
+  lampSpill(bedHead,1.959,1.986,.174,.91,1.48,.34);
+  lampSpill(floor,-2.665,.414,14.281,3.50,3.10,.217,true);
+  lampSpill(floor,.941,.333,9.342,2.14,1.594,.217,true);
+  lampSpill(floor,-6.121,.415,11.953,2.316,.94,.17,true);
 
   // A roof garden occupies the western half of the roof. The lower gallery has an
   // offset clerestory, capped in pale zinc; the taller volume sits behind the east service bay.
@@ -586,5 +678,5 @@ export function buildHomeShell(k){
   box(terrace,-4.15,3.716,15.67,.051,.912,.053,ink);box(terrace,-4.15,4.151,15.67,.139,.103,.122,slate);
   box(terrace,-4.15,4.131,15.745,.083,.054,.037,'#e3ac89',warm);
   // Door, bedroom, bath, hall and both balcony exits retain open pedestrian spans.
-  return {roof,walls,galleryPostcard};
+  return {roof,walls,galleryPostcard,streetLiving,entry};
 }

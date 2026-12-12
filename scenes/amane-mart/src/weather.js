@@ -9,11 +9,11 @@ export function makeWeather(scene, renderer, camera, stageFloor) {
     .replace('varying vec4 vUv;', 'varying vec4 vUv; varying vec2 pavement;')
     .replace('vUv = textureMatrix', 'pavement = position.xy; vUv = textureMatrix');
   const shader = {
-    uniforms:{...Reflector.ReflectorShader.uniforms, clock:{value:0}},
+    uniforms:{...Reflector.ReflectorShader.uniforms, clock:{value:0}, wet:{value:.8}},
     vertexShader:vertex,
     fragmentShader:`
       uniform sampler2D tDiffuse;
-      uniform float clock;
+      uniform float clock,wet;
       varying vec4 vUv; varying vec2 pavement;
       float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
       float noise(vec2 p){
@@ -32,7 +32,7 @@ export function makeWeather(scene, renderer, camera, stageFloor) {
         float luma=dot(rgb,vec3(.23,.61,.16));
         float coverage=.19+.72*smoothstep(.23,.94,water);
         float alpha=coverage*smoothstep(.004,.3,luma)*(.66+.23*row);
-        gl_FragColor=vec4(rgb*vec3(.94,.93,1.),alpha*.80);
+        gl_FragColor=vec4(rgb*vec3(.94,.93,1.),alpha*wet);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`
@@ -61,14 +61,15 @@ export function makeWeather(scene, renderer, camera, stageFloor) {
   const rainGeo=new THREE.BufferGeometry();
   rainGeo.setAttribute('position',new THREE.Float32BufferAttribute(coords,3));
   for(const [name,data] of [['velocity',velocities],['extent',extent]])rainGeo.setAttribute(name,new THREE.Float32BufferAttribute(data,1));
-  const rainUniforms={clock:{value:0},intensity:{value:0},pixelFocal:{value:900},homeOpen:{value:0}};
+  const rainUniforms={clock:{value:0},intensity:{value:0},pixelFocal:{value:900},openRoof:{value:new THREE.Vector3()},snow:{value:0}};
   const rain=new THREE.Points(rainGeo,new THREE.ShaderMaterial({
     transparent:true,depthWrite:false,uniforms:rainUniforms,
     vertexShader:`
       attribute float velocity,extent;
-      uniform float clock,pixelFocal,homeOpen;varying float a,lit,screenSize;
-      void main(){vec3 p=position;float y=mod(p.y-clock*velocity,9.6);
+      uniform float clock,pixelFocal,snow;uniform vec3 openRoof;varying float a,lit,screenSize;
+      void main(){vec3 p=position;float y=mod(p.y-clock*velocity*mix(1.,.137,snow),9.6);
         p.x+=(9.6-y)*.028;p.z-=(9.6-y)*.012;p.y=y;
+        p.xz+=snow*vec2(.22*sin(clock*.87+position.z*3.+velocity),.117*cos(clock*.73+position.x*2.));
         float shop=step(-5.16,p.x)*step(p.x,2.53)*step(-4.93,p.z)*step(p.z,1.06);
         float tea=step(-10.5,p.x)*step(p.x,-6.27)*step(-4.4,p.z)*step(p.z,1.17);
         float home=step(-9.5,p.x)*step(p.x,3.5)*step(7.8,p.z)*step(p.z,16.7);
@@ -82,19 +83,22 @@ export function makeWeather(scene, renderer, camera, stageFloor) {
         float awningHeight=max(recordAwning*(2.62-.18*clamp((p.z-1.18)/.84,0.,1.)),laundryAwning*(2.60-.26*clamp((p.z-1.07)/.67,0.,1.)));
         float cityRoof=max(awningHeight,max(7.44*flats,max(5.34*records,3.25*wash)));
         float roofHeight=max(cycles*(2.63+(p.x-15.27)*.095),max(4.95*houseAwning,max(cityRoof,max(3.63*home,max(3.82*shop,tea*(3.83-abs(p.x+8.33)*.52))))));
-        a=smoothstep(roofHeight,roofHeight+.25,y)*(1.-smoothstep(8.,9.6,y))*(1.-home*homeOpen);
+        a=smoothstep(roofHeight,roofHeight+.25,y)*(1.-smoothstep(8.,9.6,y))*(1.-dot(vec3(home,shop,tea),openRoof));
         float lamp=length(p-vec3(-8.35,2.65,1.78)), corner=length(p-vec3(3.87,3.85,1.4));
         float residential=min(length(p-vec3(-10.42,3.58,6.14)),length(p-vec3(4.24,3.75,5.94)));
         lit=max(1.-smoothstep(.32,2.5,residential),max(1.-smoothstep(.45,3.25,lamp),1.-smoothstep(.4,2.6,corner)));
         vec4 mv=modelViewMatrix*vec4(p,1.);
-        screenSize=clamp(extent*pixelFocal/max(1.,-mv.z),2.0,18.);
+        screenSize=clamp(extent*pixelFocal*mix(1.,.317,snow)/max(1.,-mv.z),mix(2.,2.62,snow),mix(18.,9.,snow));
         gl_PointSize=screenSize;gl_Position=projectionMatrix*mv;}
     `,
-    fragmentShader:`varying float a,lit,screenSize;uniform float intensity;void main(){
+    fragmentShader:`varying float a,lit,screenSize;uniform float intensity,snow;void main(){
       vec2 uv=gl_PointCoord-.5;
       float width=max(.075,1.0/screenSize);
-      float streak=exp(-pow((uv.x+uv.y*.11)/width,2.))*(1.-smoothstep(.13,.52,abs(uv.y)));
-      gl_FragColor=vec4(mix(vec3(.48,.62,.84),vec3(1.,.75,.43),lit),a*intensity*(.30+.38*lit)*streak);
+      float streak=exp(-pow(abs(uv.x+uv.y*.11)/width,2.))*(1.-smoothstep(.13,.52,abs(uv.y)));
+      float flake=1.-smoothstep(.10,.49,length(uv));
+      vec3 rainColor=mix(vec3(.48,.62,.84),vec3(1.,.75,.43),lit);
+      vec3 snowColor=mix(vec3(.84,.91,1.),vec3(1.,.86,.68),lit);
+      gl_FragColor=vec4(mix(rainColor,snowColor,snow),a*intensity*mix((.30+.38*lit)*streak,.86*flake,snow));
       #include <colorspace_fragment>
     }`
   }));
@@ -128,7 +132,14 @@ export function makeWeather(scene, renderer, camera, stageFloor) {
     }`
   }));
   ripple.frustumCulled=false;ripple.renderOrder=3;scene.add(ripple);
-  return {invalidate(){changing=true;},setHomeOpen(open){rainUniforms.homeOpen.value=Number(open);},update(time,active,animating){
+  return {invalidate(){changing=true;},setOpenRoofs(home,shop,tea){
+    rainUniforms.openRoof.value.set(+home,+shop,+tea);
+  },setWeather(kind){
+    rain.visible=kind!=='clear';ripple.visible=kind==='rain';
+    rainUniforms.snow.value=Number(kind==='snow');
+    mirror.material.uniforms.wet.value=kind==='rain'?.8:kind==='snow'?.50:.19;
+    changing=true;
+  },update(time,active,animating){
     elapsed=time;mirror.material.uniforms.clock.value=time;
     if(animating)changing=true;
     rainUniforms.clock.value=time;rainUniforms.intensity.value=active;

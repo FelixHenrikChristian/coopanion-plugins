@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {canonicalAction} from '../src/activities.js';
+import {wishInfo} from '../src/wishes.js';
 import {CooHomeWorld,DESCRIBE} from '../src/index.js';
 import {applyGardenAction} from '../src/garden.js';
 
@@ -17,7 +19,7 @@ async function done(f){for(let i=0;i<40&&f.world.status().life.current;i++){f.se
 test('strict nullable tool slots work for catalog, status and TV; unrelated values still fail closed',async()=>{
   const f=fixture();await f.world.start();
   const schema=DESCRIBE.tools[0].parameters;assert.deepEqual(schema.required,Object.keys(schema.properties));
-  const catalog=await tool(f,strict({operation:'catalog'}));assert.equal(catalog.items.length,47);assert.equal(catalog.crops.length,8);
+  const catalog=await tool(f,strict({operation:'catalog'}));assert.equal(catalog.items.length,36);assert.equal(catalog.crops.length,8);
   assert.equal((await tool(f,strict({operation:'status'}))).ok,true);
   const accepted=await tool(f,strict({operation:'command',itemId:'living.tv',actionId:'tv'}),'tv');assert.equal(accepted.accepted,true);assert.equal(f.world.life.state.current.itemId,'living.tv');
   for(const value of [strict({operation:'catalog',itemId:'living.tv'}),{...strict({operation:'status'}),unknown:null},strict({operation:'command',itemId:'living.tv',actionId:'tv',cropId:'carrot'})])assert.equal((await tool(f,value,'bad')).ok,false);
@@ -97,17 +99,17 @@ async function eveningHome(t){
   async function advance(at){f.setTime(at);await f.world.tick();await f.world.brain.reporting;}
   await advance(start+20*60000); // Dinner is finished and has its own journal report.
   await advance(start+90*60000);
-  const invite=sent.find(e=>e.meta.tvOffer);
-  assert.ok(invite);assert.equal(invite.type,'coo-home.life');assert.match(invite.text,/还没有去沙发/);
-  return {f,host,sent,advance,reply,offer:invite.meta.tvOffer};
+  const invite=sent.find(e=>e.meta.wishOffer);
+  assert.ok(invite);assert.equal(invite.type,'coo-home.life');assert.match(invite.text,/家园心愿/);assert.doesNotMatch(invite.text,/一起|陪我/);
+  return {f,host,sent,advance,reply,offer:wishInfo(invite.meta.wishOffer)};
 }
 
-test('desktop television invitation needs an answer, walks to the sofa, and replay survives a restart',async t=>{
+test('desktop personal wish needs an answer, walks to the right place, and replay survives a restart',async t=>{
   const {f,host,sent,offer,advance,reply}=await eveningHome(t);
-  assert.notEqual(f.world.life.state.current?.actionId,'tv');
+  assert.notEqual(f.world.life.state.current?.actionId,offer.actionId);
   assert.equal(f.world.status().brain.usage.calls,0);assert.equal(f.world.visible(),false);
-  assert.equal((await tool(f,strict({operation:'status'}))).life.tvOffer.id,offer.id);
-  const answer=strict({operation:'acceptTV',offerId:offer.id});
+  assert.equal((await tool(f,strict({operation:'status'}))).life.wishOffer.id,offer.id);
+  const answer=strict({operation:'acceptWish',offerId:offer.id});
   assert.equal((await tool(f,{...answer,offerId:'tv-00000000000000000000'})).ok,false);
   assert.equal((await tool(f,answer,'unsolicited')).ok,false);
   reply('desktop-pet.answer','desktop-pet.answer',{dismissed:true});
@@ -116,30 +118,32 @@ test('desktop television invitation needs an answer, walks to the sofa, and repl
   await f.world.stop();await f.world.start(host);
   f.setFailure(true);assert.equal((await tool(f,answer)).ok,false);f.setFailure(false);
   const result=await tool(f,answer);assert.equal(result.outcome,'accepted');
-  const {current}=f.world.status().life;assert.equal(current.itemId,'living.sofa');assert.equal(current.actionId,'tv');assert.equal(current.phase,'walking');
-  assert.equal(result.life.tvOffer,null);assert.equal(f.world.life.state.receipts.filter(r=>r.key===offer.id).length,1);
-  await advance(current.arrivalAt);assert.equal(f.world.status().life.current.phase,'acting');assert.equal(f.world.status().life.items['living.tv'].active,true);
+  const {current}=f.world.status().life;assert.equal(current.itemId,offer.itemId);assert.equal(canonicalAction(current.actionId),offer.actionId);assert.ok(current.route.length);
+  assert.equal(result.life.wishOffer,null);assert.equal(f.world.life.state.receipts.filter(r=>r.key===offer.id).length,1);
+  await advance(current.arrivalAt);assert.equal(f.world.status().life.current.phase,'acting');assert.equal(f.world.status().life.items[offer.itemId].active,true);
   await advance(current.endsAt);assert.ok(f.world.status().life.recent.some(r=>r.id===current.id&&r.outcome==='completed'));
   await f.world.stop();await f.world.start(host);assert.equal((await tool(f,answer,'desktop-retry')).duplicate,true);
-  assert.equal((await tool(f,{...answer,operation:'declineTV'})).ok,false);
-  assert.equal(sent.filter(e=>e.meta.tvOffer).length,1);
+  assert.equal((await tool(f,{...answer,operation:'declineWish'})).ok,false);
+  assert.equal(sent.filter(e=>e.meta.wishOffer).length,1);
 });
 
-test('declining a television invitation leaves the current activity alone and never reopens the invitation',async t=>{
+test('declining a personal wish leaves the current activity alone and never reopens the invitation',async t=>{
   const {f,host,offer,reply}=await eveningHome(t);reply();
   const taskId=f.world.life.state.current?.id,manual=f.world.manualEpoch;
-  const args=strict({operation:'declineTV',offerId:offer.id});
+  const args=strict({operation:'declineWish',offerId:offer.id});
   assert.equal((await tool(f,args)).outcome,'declined');
   assert.equal(f.world.manualEpoch,manual);assert.equal(f.world.life.state.current?.id,taskId);
-  assert.equal(f.world.homeView().tvOffer,null);
+  assert.equal(f.world.homeView().wishOffer,null);
+  assert.equal(f.world.brain.pendingWish(f.world.status().life),null,'A decline must release autonomous planning immediately');
   await f.world.stop();await f.world.start(host);
-  assert.equal((await tool(f,args)).duplicate,true);assert.equal((await tool(f,{...args,operation:'acceptTV'})).ok,false);
+  assert.equal(f.world.brain.pendingWish(f.world.status().life),null);
+  assert.equal((await tool(f,args)).duplicate,true);assert.equal((await tool(f,{...args,operation:'acceptWish'})).ok,false);
 });
 
-test('a later manual activity cannot be interrupted by a delayed television answer',async t=>{
+test('a later manual activity cannot be interrupted by a delayed wish answer',async t=>{
   const {f,offer}=await eveningHome(t);
   const next=(await f.invoke('command',{itemId:'study.desk',actionId:'draw'})).life.current;
-  const result=await tool(f,strict({operation:'acceptTV',offerId:offer.id}));
+  const result=await tool(f,strict({operation:'acceptWish',offerId:offer.id}));
   assert.equal(result.ok,false);assert.equal(f.world.life.state.current.id,next.id);
 });
 
@@ -230,4 +234,43 @@ test('successive actions in one chat append, but a newer mouse action prevents t
   assert.equal(receipts[0].taskIds.length,2);assert.equal(receipts[1].outcome,'queued');assert.equal(f.world.life.state.queue.length,2);
   await f.invoke('command',{itemId:'study.laptop',actionId:'type'});release();await Promise.all([...f.world.chat.pending]);
   assert.equal(receipts[2].ok,false);assert.equal(f.world.life.state.current.itemId,'study.laptop');assert.equal(f.world.life.state.queue.length,0);assert.equal(f.world.status().life.plans[0].status,'cancelled');await f.world.stop();
+});
+
+test('a sowing wish targets only the proposed empty plot, waters it and never spends coins',async t=>{
+  const {f,offer,reply,advance}=await eveningHome(t);
+  const plot=f.world.homeView().garden.plots[2];
+  assert.equal(plot.stage,'empty');
+  Object.assign(f.world.brain.state.wishOffer,{key:'sow',plotId:plot.id,cycle:plot.cycle});
+  const args=strict({operation:'acceptWish',offerId:offer.id});
+  reply();
+  assert.equal((await tool(f,{...args,cropId:'carrot'})).ok,false);
+  const result=await tool(f,args);
+  assert.equal(result.ok,true,result.error);
+  assert.equal(result.taskIds.length,2);
+  assert.equal(result.life.current.itemId,plot.id);
+  assert.equal(canonicalAction(result.life.current.actionId),'sow');
+  assert.equal(result.life.current.cropId,'spring-onion');
+  assert.equal(canonicalAction(result.life.queue[0].actionId),'water');
+  assert.deepEqual((await tool(f,args)).taskIds,result.taskIds);
+  await advance(result.life.current.endsAt+1);
+  await advance(f.world.status().life.current.endsAt+1);
+  const view=f.world.homeView();
+  assert.equal(view.garden.plots[2].stage,'seedling');
+  assert.equal(view.garden.plots.filter(p=>p.stage==='empty').length,7);
+  assert.equal(view.wallet.balance,100);
+});
+
+test('only the desktop can reply to a current wish and a reused plot invalidates it',async t=>{
+  const {f,offer,reply}=await eveningHome(t);
+  const plot=f.world.homeView().garden.plots[0];
+  Object.assign(f.world.brain.state.wishOffer,{key:'sow',plotId:plot.id,cycle:plot.cycle});
+  reply();
+  const args=strict({operation:'acceptWish',offerId:offer.id});
+  const result=await f.world.runTool(args,{},{source:'autonomous',active:{valid:()=>true,controller:new AbortController()}});
+  assert.equal(result.failed,true);
+  assert.match(result.text,/桌面/);
+  applyGardenAction(f.world.life.state.garden,plot.id,'sow',f.world.clock(),null,'spring-onion');
+  assert.equal((await tool(f,args)).ok,false);
+  assert.equal(f.world.homeView().wishOffer,null);
+  assert.equal(f.world.homeView().wallet.balance,100);
 });

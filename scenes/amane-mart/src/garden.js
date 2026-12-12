@@ -69,9 +69,9 @@ export function buildGarden(k) {
       pose.position.set(x,y,z);pose.scale.set(w,h,d);pose.rotation.set(rand()*.14,rand()*Math.PI,rand()*.10);
       pose.updateMatrix();inst.setMatrixAt(i,pose.matrix);inst.setColorAt(i,color.set(c));
     });
-    inst.receiveShadow=true;inst.castShadow=true;inst.computeBoundingSphere();parent.add(inst);
+    inst.receiveShadow=true;inst.castShadow=true;inst.computeBoundingSphere();parent.add(inst);return inst;
   }
-  instances(leafStage,needles,new THREE.IcosahedronGeometry(1,1),.93);
+  instances(leafStage,needles,new THREE.IcosahedronGeometry(1,1),.93).name='Garden crowns';
   instances(leafStage,petals,new THREE.DodecahedronGeometry(1),.86);
   instances(timber,rocks,new THREE.DodecahedronGeometry(1),.69);
 }

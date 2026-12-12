@@ -164,7 +164,7 @@ export function makeHomeRegistry(){
       getObject:id=>byId.get(id)?.object??null
     });
   }
-  return {register,items:()=>[...byId.values()],connect,
+  return {register,link(id,mesh){objects.set(mesh,byId.get(id));},items:()=>[...byId.values()],connect,
     idFor(object){for(let o=object;o;o=o.parent){const item=objects.get(o);if(item)return item.id;}return null;},
     dispose(){byId.clear();objects=new WeakMap();}
   };

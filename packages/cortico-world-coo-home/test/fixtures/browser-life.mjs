@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { itemPoint } from './browser-item.mjs';
 import { getNavigationData } from '../../../../scenes/amane-mart/src/navigation-data.js';
 import { createNavigationQuery } from '../../../../scenes/amane-mart/src/navigation-query.js';
 
@@ -32,9 +33,8 @@ async function verifyPostcard({ fixture, page, clickItem, until, view, painted, 
     await page.waitForFunction(id => window.__homeHarness.panel?.scene.getGalleryPostcard() === id, first.id);
     assert.deepEqual(state().postcard, first);
 
-    await clickItem('corridor.gallery', 'look');
-    await until(state().current.arrivalAt);
-    assert.equal(state().current.phase, 'acting');
+    await fixture.invoke('framePostcard',[first.id]);
+    assert.equal(state().journal.pinned,first.id);
     await view('walls');
     await page.evaluate(() => {
       const scene = window.__homeHarness.panel.scene;
@@ -43,7 +43,7 @@ async function verifyPostcard({ fixture, page, clickItem, until, view, painted, 
     });
     await painted(4);
     await shot('postcard-in-the-hall');
-    await until(state().current.endsAt);
+    await fixture.invoke('framePostcard',[null]);
     return { design: first.id, displayedAfterWorldRestart: true, interruptedDrawingKeptOriginal: true };
   } finally {
     fixture.holdClock(false);
@@ -83,24 +83,7 @@ export async function verifyBrowserLife({ fixture, page, root, canvas, view, pai
     return count;
   }
   async function clickItem(itemId, actionId) {
-    await view('open');
-    await page.evaluate(id => {
-      const scene = window.__homeHarness.panel.scene;
-      const p = scene.getItem(id).anchor;
-      scene.setCameraPose({ eye: [p[0] + 2, p[1] + 5, p[2] + 3], target: p });
-    }, itemId);
-    await painted(6);
-    const point = await page.evaluate(id => {
-      const scene = window.__homeHarness.panel.scene;
-      const center = scene.project(scene.getItem(id).anchor);
-      const offsets = [0, -8, 8, -16, 16, -28, 28, -44, 44];
-      for (const dx of offsets) for (const dy of offsets) {
-        const x = center.x + dx, y = center.y + dy;
-        if (scene.pickSurface(x, y)?.itemId === id) return { x, y };
-      }
-      return null;
-    }, itemId);
-    assert.ok(point, `No visible click target found for ${itemId}`);
+    const point = await itemPoint({ page, view, painted }, itemId);
     const previous = fixture.snapshot().life.current?.id;
     await canvas.click({ position: point });
     const button = root.locator(`[data-testid="home-action"][data-item-id="${itemId}"][data-action-id="${actionId}"]`);

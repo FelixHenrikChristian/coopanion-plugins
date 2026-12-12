@@ -5,8 +5,8 @@ import {HomeLife,normalizeLifeState} from '../src/life.js';
 const layout=JSON.parse(await readFile(new URL('../data/home-layout.json',import.meta.url),'utf8'));
 function fixture(state=null){let now=Date.UTC(2026,0,2,7);const life=new HomeLife({layout,state,clock:()=>now,timezone:'UTC'});return{life,set:value=>{now=value;},add:value=>{now+=value;},now:()=>now};}
 
-test('catalog covers 32 home furniture, 7 shop points and 8 plots with truthful stage boundaries',()=>{
-  const {life}=fixture();assert.equal(life.catalog.length,47);assert.equal(life.catalog.filter(i=>i.kind==='furniture').length,39);
+test('catalog covers 21 active home furniture, 7 shop points and 8 plots with truthful stage boundaries',()=>{
+  const {life}=fixture();assert.equal(life.catalog.length,36);assert.equal(life.catalog.filter(i=>i.kind==='furniture').length,28);
   for(const item of life.catalog){assert.ok(item.actions.length);for(const action of item.actions){assert.equal(typeof action.id,'string');assert.ok(action.stance.position.length===3);assert.ok(action.pose.kind);}}
   for(const item of life.catalog.filter(i=>i.kind==='plot'))assert.deepEqual(new Set(item.actions.map(a=>a.canonical)),new Set(['inspect','water','harvest','sow']));
   assert.throws(()=>life.command({itemId:'plot-1',actionId:'sell'}),/暂不支持/);
@@ -45,7 +45,7 @@ test('every approved action is reachable; arrival is distinct from completion',(
     f.set(task.endsAt);const done=f.life.advance();assert.equal(done.current,null);assert.equal(done.items[item.id].uses,before+1);
     assert.equal(done.recent.at(-1).outcome,'completed');count++;
   }
-  assert.equal(count,75);
+  assert.equal(count,49);
 });
 
 test('a finished drawing hangs one postcard, and abandoning the next drawing keeps it framed',()=>{
@@ -60,10 +60,10 @@ test('a finished drawing hangs one postcard, and abandoning the next drawing kee
   assert.match(finished.moments.at(-1).text,/雨音便利店/);
   const interrupted=draw();
   f.set(interrupted.endsAt-1);f.life.advance();
-  const gallery=f.life.command({itemId:'corridor.gallery',actionId:'look'});
-  assert.deepEqual(gallery.postcard,card);
-  assert.equal(gallery.current.label,'欣赏明信片《雨音便利店》');
-  f.set(gallery.current.endsAt);f.life.advance();
+  assert.throws(()=>f.life.command({itemId:'corridor.gallery',actionId:'look'}),/不支持/);
+  f.life.cancel();
+  f.life.framePostcard(card.id);
+  assert.equal(f.life.state.journal.pinned,card.id);
   assert.deepEqual(f.life.export().postcard,card);
   assert.equal(f.life.state.moments.filter(row=>row.kind==='draw').length,1);
   for(const id of ['tea-eaves','evening-crossing','rainy-market']){
@@ -84,7 +84,7 @@ test('v6 in-progress drawing finishes once offline and survives subsequent reloa
   const card={id:'rainy-market',completedAt:task.endsAt};
   const reread=new HomeLife({layout,state:restored.export(),clock:f.now});
   assert.deepEqual(reread.advance().postcard,card);
-  assert.equal(reread.export().version,7);
+  assert.equal(reread.export().version,8);
   assert.equal(reread.state.moments.filter(row=>row.kind==='draw').length,1);
   assert.equal(reread.state.items['study.desk'].uses,1);
   const invalid=reread.export();invalid.postcard.id='unknown-card';
@@ -144,7 +144,7 @@ test('a reading bookmark advances one finished chapter, survives a restart and r
   assert.throws(()=>restored.command({itemId:'bedroom.bed',actionId:'sleep',bookId:'last-tram'}));
   const legacy=f.life.export();legacy.version=5;delete legacy.library;delete legacy.current.bookId;delete legacy.current.chapter;
   const migrated=new HomeLife({layout,state:legacy,clock:f.now});assert.ok(migrated.snapshot().current.bookId);
-  assert.equal(migrated.export().version,7);
+  assert.equal(migrated.export().version,8);
 });
 
 test('queued planting extends an existing plan to the other empty beds without sowing or watering twice',()=>{
@@ -221,7 +221,7 @@ test('hidden and visible routines cook then eat once across reload; a manual int
   now=life.state.current.endsAt;life.advance(now,{offline:true});visible.advance();
   assert.deepEqual(life.export(),visible.export());assert.deepEqual(life.state.moments.map(m=>m.text),['在厨房准备了午饭','在餐桌吃了午饭']);
   now=Date.UTC(2026,0,2,6,15);life.advance();assert.equal(life.schedule().period,'午后小憩');
-  const task=life.command({itemId:'bedroom.window',actionId:'look'}).current;
+  const task=life.command({itemId:'engawa.chair',actionId:'sit'}).current;
   assert.equal(task.source,'manual');life.settings({autonomy:false});
   now=Date.UTC(2026,0,2,10);life.advance();assert.equal(life.state.current,null);
   life.settings({autonomy:true});now+=1100;assert.equal(life.advance().current.routine.key,'2026-01-02/dinner');
@@ -268,7 +268,7 @@ test('walk validates the floor, ignores client height and rejects blocked/outsid
 
 test('migration and saves exclude non-household data and reject malformed jobs',()=>{
   const f=fixture();const raw={...f.life.export(),version:0,figure:'private-fixture-sentinel',chat:[{text:'not-household'}],unknown:'not-household'};
-  const normalized=normalizeLifeState(raw,layout,f.now());assert.equal(normalized.version,7);assert.ok(!JSON.stringify(normalized).includes('private-fixture-sentinel'));assert.ok(!JSON.stringify(normalized).includes('not-household'));
+  const normalized=normalizeLifeState(raw,layout,f.now());assert.equal(normalized.version,8);assert.ok(!JSON.stringify(normalized).includes('private-fixture-sentinel'));assert.ok(!JSON.stringify(normalized).includes('not-household'));
   f.life.command({itemId:'living.sofa',actionId:'sit'});const bad=f.life.export();bad.current.actionId='unavailable';assert.throws(()=>normalizeLifeState(bad,layout,f.now()),/action/);
   const crossed=f.life.export();crossed.current.route=[{position:layout.spawn,at:1},{position:[999,0,999],at:2}];assert.throws(()=>normalizeLifeState(crossed,layout,f.now()),/walkable/);
 });

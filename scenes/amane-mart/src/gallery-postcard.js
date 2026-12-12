@@ -1,4 +1,4 @@
-// Three small block prints on the paper already mounted over the corridor cabinet.
+// Small block prints on the paper already mounted over the corridor cabinet.
 // Coordinates are in the original print's 192 x 240 paper space.
 const ink='#253344', cream='#f8d99a', sea='#86beb1', rust='#b95b43';
 
@@ -82,10 +82,90 @@ function crossing(c){
   reflections(c,145,155,27,'#8bbab0');
 }
 
+function flowering(c,maple=false){
+  const leaves=maple?['#cb4036','#e96528','#eda750','#9d3d34']:['#f9dfcb','#ffa8ae','#d97089','#ed97ac'];
+  rect(c,maple?'#243c53':'#75949a',0,0,192,240);
+  disc(c,maple?'#ffe3aa':'#fce6cd',124,66,31);
+  for(const [y,color] of [[91,'#546973'],[104,'#344e57'],[121,'#233843']]){
+    polygon(c,color,[[0,y-24],[33,y-8],[62,y-15],[97,y+2],[145,y-15],[192,y-3],[192,210],[0,210]]);
+  }
+  if(maple){
+    rect(c,'#395164',0,140,192,80);
+    for(let i=0;i<12;i++)rect(c,i%2?cream:'#b27b5c',106+Math.sin(i*3)*7,145+5*i,28+i*1.8,1.65);
+    for(const y of [116,126])rect(c,rust,5,y,127,4);
+    for(let x=10;x<133;x+=20)rect(c,'#ad4836',x,111,4,39);
+    rect(c,ink,5,135,126,6);
+  }else{
+    polygon(c,'#e9b892',[[97,120],[108,120],[155,208],[24,208]]);
+    for(let i=0;i<6;i++){
+      const l=1+i*.36,x=107+6*l*l,y=127+6*l*l;
+      rect(c,ink,x,y-16*l,l*1.5,16*l);rect(c,cream,x-2.3*l,y-20*l,6*l,7*l);
+      rect(c,rust,x-4*l,y-20*l,9*l,2*l);
+    }
+  }
+  for(const side of [-1,1]){
+    c.save();if(side===1){c.translate(192,0);c.scale(-1,1);c.translate(0,-42);}
+    polygon(c,ink,[[0,183],[30,164],[26,92],[86,39],[35,66],[50,33],[6,76]]);
+    for(let j=0;j<75;j++){
+      const x=(j*61)%112,y=(j*43)%77+14-x/6;
+      disc(c,leaves[j%4],x,y,4+j%11);
+    }
+    c.restore();
+  }
+  for(let i=0;i<33;i++){
+    c.save();c.translate(9+i*31%174,67+i*67%141);c.rotate(i*.76);
+    polygon(c,leaves[i%4],[[0,-3],[2,1],[0,4],[-2,0]]);c.restore();
+  }
+}
+function hanabi(c){
+  rect(c,'#24304b',0,0,192,240);
+  for(const [x,y,r,colors] of [[70,72,59,['#f5d690','#ee7550']],[148,39,27,['#f2dacc','#93cacc']],[134,103,36,['#e19baa','#ffc271']]]){
+    for(let i=0;i<30;i++){
+      const a=i*Math.PI/15;
+      for(let n=1;n<=6;n++){
+        const t=n/6,rad=r*t*(i%2?.86:1);
+        disc(c,colors[n>4?1:0],x+Math.cos(a)*rad,y+Math.sin(a)*rad+r*t*t*.21,n===6?1.62:.92);
+      }
+    }
+  }
+  rect(c,'#36526a',0,154,192,64);
+  for(let x=9;x<189;x+=14){
+    const y=143+6*Math.cos(x);
+    rect(c,ink,x,y,14,158-y);rect(c,cream,x+3,y+4,5,5);
+  }
+  for(let i=0;i<5;i++)reflections(c,32+i*29,162+i%2*11,24,i%2?'#d56c42':'#e6ad77');
+  polygon(c,ink,[[42,186],[114,186],[103,196],[54,195]]);
+  rect(c,ink,54,169,51,4);
+  for(let x=61;x<=101;x+=11)rect(c,rust,x,173,7,11);
+}
+function winter(c){
+  rect(c,'#264464',0,0,192,240);
+  disc(c,'#f7dc9a',146,43,21);rect(c,'#a2bfce',0,164,192,57);
+  for(const [x,y] of [[-9,120],[48,99],[130,123]]){
+    rect(c,'#934d47',x,y,66,50);rect(c,'#cee0e2',x-4,y-7,74,9);
+    for(let i=0;i<3;i++)rect(c,cream,x+5+i*20,y+6,12,27);
+  }
+  polygon(c,'#e4e9e2',[[11,180],[130,166],[191,171],[192,221],[11,221]]);
+  rect(c,ink,91,151,13,39);
+  for(let j=4;j>=0;j--){
+    const w=j*8+20,y=40+21*j;
+    polygon(c,'#18514c',[[96,y],[96+w,y+51],[96-w,y+51]]);
+    polygon(c,'#edf3ec',[[96,y],[96+w*.82,y+40],[98,y+29],[96-w*.82,y+40]]);
+    for(let i=-1;i<2;i++)disc(c,i===0?'#e6533a':cream,96+w*i*.6,y+44,3);
+  }
+  polygon(c,'#ffd37f',Array.from({length:10},(_,i)=>[96+Math.sin(i*Math.PI/5)*(i%2?6:13),36-Math.cos(i*Math.PI/5)*(i%2?6:13)]));
+  rect(c,rust,58,170,27,22);rect(c,cream,69,170,4,22);
+  for(let i=0;i<74;i++)disc(c,'#fff8ed',i*89%176+10,17+i*67%179,.6+i%4*.46);
+}
+
 const designs=new Map([
   ['rainy-market',{title:'雨音マート',draw:market}],
   ['tea-eaves',{title:'灯乃庭',draw:teahouse}],
   ['evening-crossing',{title:'宵の横断歩道',draw:crossing}],
+  ['sakura-path',{title:'花見小径',draw:flowering,dry:true}],
+  ['summer-lights',{title:'川の花火',draw:hanabi,dry:true}],
+  ['maple-moon',{title:'紅葉月夜',draw:c=>flowering(c,true),dry:true}],
+  ['snowy-tree',{title:'聖夜の初雪',draw:winter,dry:true}],
 ]);
 
 function drawPostcard(c,design){
@@ -93,12 +173,19 @@ function drawPostcard(c,design){
   c.save();c.beginPath();c.rect(12,12,168,196);c.clip();
   design.draw(c);
   c.strokeStyle='#d9e2db';c.lineWidth=.7;c.globalAlpha=.32;c.beginPath();
-  for(let i=0;i<44;i++){
+  if(!design.dry)for(let i=0;i<44;i++){
     const x=11+(i*59)%173,y=9+(i*31)%190;c.moveTo(x,y);c.lineTo(x-2,y+6);
   }
   c.stroke();c.restore();
   c.fillStyle='#514c46';c.font='12px "Yu Mincho","Microsoft YaHei",serif';c.fillText(design.title,13,226);
   rect(c,rust,157,216,18,13);c.fillStyle='#fff0d5';c.font='bold 8px Georgia,serif';c.fillText('coo',159.3,225);
+}
+
+// The journal and the print on the wall share a single illustration.
+export function paintPostcard(canvas,id){
+  if(!designs.has(id))throw new RangeError('Unknown postcard');
+  canvas.width=192;canvas.height=240;
+  drawPostcard(canvas.getContext('2d'),designs.get(id));
 }
 
 export function createGalleryPostcard(texture,drawOriginal){

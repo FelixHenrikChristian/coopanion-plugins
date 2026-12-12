@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startFixtureServer } from './fixtures/server.mjs';
+import { verifyBrowserGameplay } from './fixtures/browser-gameplay.mjs';
 import { verifyBrowserLife } from './fixtures/browser-life.mjs';
 import { verifyLifeContract } from './fixtures/life-contract.mjs';
 import { verifyBrowserGarden } from './fixtures/browser-garden.mjs';
@@ -104,7 +105,9 @@ try {
   }
 
   await ready();
-  if(process.argv.includes('--postcard-only')){
+  if(process.argv.includes('--gameplay-only')){
+    report.checks.gameplay=await verifyBrowserGameplay({fixture,page,root,canvas,view,painted,shot,ready});
+  }else if(process.argv.includes('--postcard-only')){
     await verifyBrowserLife({ fixture, page, root, canvas, view, painted, shot, markerPixels, report, postcardOnly: true });
   }else if(process.argv.includes('--commerce-only')){
     report.checks.commerce=await verifyBrowserCommerce({fixture,page,root,canvas,view,painted,shot,markerPixels});

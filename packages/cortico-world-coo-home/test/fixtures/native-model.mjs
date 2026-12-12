@@ -76,7 +76,7 @@ try{
           }else{assert.equal(receipts.length,5);assert.equal(JSON.parse(receipts[4].output).outcome,'queued');}
         }else if(receipts.length===0)result.output=[call('strict-catalog',{operation:'catalog'},0),call('strict-status',{operation:'status'},1)];
         else if(receipts.length===2){
-          assert.equal(JSON.parse(receipts[0].output).items.length,47);
+          assert.equal(JSON.parse(receipts[0].output).items.length,36);
           const args={operation:'gardenPlan',plotIds:Array.from({length:8},(_,i)=>`plot-${i+1}`),cropId:'spring-onion'};
           result.output=[call('strict-garden',args,0),call('strict-garden',args,1)];
         }else if(receipts.length===4){

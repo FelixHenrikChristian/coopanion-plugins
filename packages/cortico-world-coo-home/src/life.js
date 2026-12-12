@@ -5,6 +5,10 @@ import {createEconomy,normalizeEconomy,economySnapshot,economyItem,commerceTarge
 
 import {periodAt,routineStep,routineView,wakeTime} from './routine.js';
 import {findBook,normalizeLibrary,nextChapter,completeChapter} from './library.js';
+import {atmosphereOptions} from '../data/season-clock.js';
+import {normalizeDecor,decorStyle,ownsStyle} from './decor.js';
+import {playableCatalog,supportedAction,canonicalAction} from './activities.js';
+import {createJournal,normalizeJournal,migrateJournal,skillLevel,practiceTime,logCompletion,favoriteSkill,favorites} from './journal.js';
 import {rememberMoment,recentMoments} from './moments.js';
 import {nextPostcard,normalizePostcard,postcardTitle} from './postcards.js';
 const clone=structuredClone,clamp=value=>Math.max(0,Math.min(100,value));
@@ -12,7 +16,6 @@ const NEEDS=['energy','hunger','hygiene','comfort'];
 const RATES={energy:.14,hunger:.25,hygiene:.10,comfort:.12}; // points per minute
 const MAX_QUEUE=16,MAX_EVENTS=30,MAX_TRANSITIONS=256,MAX_OFFLINE=24*60*60*1000;
 const MAX_PLANS=32,PLAN_ID=/^garden-plan-\d+$/,TASK_ID=/^task-\d+$/;
-const ALIASES={'查看':'look','浇水':'water','采收':'harvest','播种':'sow'};
 const RULES={
   sit:[35_000,'rest',{comfort:10}],nap:[60_000,'rest',{energy:25,comfort:8}],tv:[45_000,'screen',{comfort:15}],phone:[25_000,'screen',{comfort:6}],rest:[45_000,'rest',{energy:8,comfort:12}],
   drink:[12_000,'drink',{hunger:5,comfort:6}],read:[50_000,'reading',{comfort:16}],inspect:[8_000,'inspect',{comfort:2}],toggle:[1800,'light',{}],sleep:[120_000,'rest',{energy:55,comfort:12}],
@@ -23,7 +26,7 @@ const RULES={
   buy:[10_000,'checkout',{}],sell:[10_000,'checkout',{}],orderTea:[45_000,'steam',{}],consume:[22_000,'meal',{}],shop:[0,null,{}],visit:[3000,null,{}]
 };
 const COMMERCE_ACTIONS=new Set(['buy','sell','orderTea','consume','shop']);
-const NOTES={draw:'在书桌画一张街角明信片，完成后会挂进走廊画框。',dress:'整理衣物，保留当前角色外观。',wear:'在玄关准备出门，使用现有动作表示。',cook:'模拟简单备餐，以现有动作和独立生活状态表示。',laundry:'模拟整理洗衣；未模拟衣物库存。',sleep:'使用角色已有休息动作；缺少睡姿时停在床边休息。',water:'照看室内植物。'};
+const NOTES={draw:'在书桌画一张街角明信片，画好后收进手账。走廊相框默认展示最新作品，也可固定喜欢的一张。',dress:'整理衣物，保留当前角色外观。',wear:'在玄关准备出门，使用现有动作表示。',cook:'模拟简单备餐，以现有动作和独立生活状态表示。',laundry:'模拟整理洗衣；未模拟衣物库存。',sleep:'使用角色已有休息动作；缺少睡姿时停在床边休息。',water:'照看室内植物。'};
 const GARDEN_NOTES={sow:'小葱种子无限免费；其他作物每畦消耗一包对应种子，播种完成才扣除。第一次浇水后开始生长。',water:'第一次浇水启动生长，后续浇水只更新湿润状态；不需要反复看管。',harvest:'成熟后采收入背包并记录次数，菜畦变空；可以在便利店出售。',inspect:'查看作物、湿润状态和距离成熟的时间。',look:'查看菜畦的种植进度。'};
 const validPosition=p=>Array.isArray(p)&&p.length===3&&p.every(Number.isFinite);
 const scalar=(value,fallback)=>Number.isFinite(value)?value:fallback;
@@ -56,7 +59,7 @@ export function buildCatalog(layout){
     const plot=item.id.startsWith('plot-');
     const actions=item.actions.map(action=>{
       const value=typeof action==='string'?{id:action,label:action}:action;
-      const canonical=value.canonicalId??value.canonical??ALIASES[value.id]??value.id,rule=RULES[canonical];
+      const canonical=value.canonicalId??value.canonical??canonicalAction(value.id),rule=RULES[canonical];
       if(!rule||(plot&&!['look','inspect','walk','sow','water','harvest'].includes(canonical)))return null;
       return{...clone(value),canonical,label:value.label??value.id,durationMs:rule[0],effect:rule[1],gains:rule[2],
         description:plot?GARDEN_NOTES[canonical]??'走到菜畦旁。':NOTES[canonical]??'使用角色已有动作和独立家园状态表示活动；部分电器另有开关效果。',
@@ -68,10 +71,10 @@ export function buildCatalog(layout){
 
 /** Only public household state is retained; appearance and chat never enter a save. */
 export function normalizeLifeState(raw,layout,now){
-  if(plain(raw)&&Number.isInteger(raw.version)&&raw.version>7){
+  if(plain(raw)&&Number.isInteger(raw.version)&&raw.version>8){
     const error=Error('家园存档来自较新的插件版本。请恢复使用新版插件；现有进度文件已保留。');error.code='HOME_SAVE_UNSUPPORTED';throw error;
   }
-  if(!plain(raw)||![0,1,2,3,4,5,6,7].includes(raw.version))throw Error('Invalid home save version.');
+  if(!plain(raw)||![0,1,2,3,4,5,6,7,8].includes(raw.version))throw Error('Invalid home save version.');
   const migrated=raw.version===0?{...raw,version:1,updatedAt:raw.updatedAt??raw.lastUpdatedAt,current:null,queue:[],recent:[]}:raw;
   if(!validPosition(migrated.position)||!Number.isFinite(migrated.updatedAt)||!plain(migrated.needs))throw Error('Invalid home save.');
   if(migrated.version>=6&&!plain(migrated.library))throw Error('Missing bookshelf in household save.');
@@ -128,7 +131,8 @@ export function normalizeLifeState(raw,layout,now){
       }
     }
     const routine=savedRoutine(value.routine);
-    if(routine && (value.source!=='autonomous'||routineStep(routine.key,routine.index).join('/')!==[value.itemId,value.actionId].join('/')))throw Error('Invalid routine task.');
+    const legacyDress=routine?.key.endsWith('/morning')&&routine.index===1&&value.itemId==='bedroom.wardrobe'&&value.actionId==='dress';
+    if(routine && (value.source!=='autonomous'||!legacyDress&&routineStep(routine.key,routine.index).join('/')!==[value.itemId,value.actionId].join('/')))throw Error('Invalid routine task.');
     return{...reading,...(routine?{routine}:{}),id:value.id,itemId:value.itemId,actionId:value.actionId,source:value.source,destination:clone(value.destination),requestedAt:stamp(value.requestedAt),gardenCycle,...(sow?{cropId}:{}),...plan,...(seedItemId?{seedItemId}:{}),...(paidSeed&&(migrated.version<5||value.legacySeedExempt)?{legacySeedExempt:true}:{}),...(commerce?{commerce}:{})};
   };
   let current=null;
@@ -144,7 +148,14 @@ export function normalizeLifeState(raw,layout,now){
   if(migrated.queue!==undefined&&!Array.isArray(migrated.queue))throw Error('Invalid saved queue.');
   const queue=(migrated.queue??[]).slice(0,MAX_QUEUE).map(task),garden=migrated.version<2?createGarden(layout):normalizeGarden(migrated.garden,layout,offset,{legacy:migrated.version===2,quantitiesKnown:migrated.version>=4});
   const economy=migrated.version<5?createEconomy(garden):normalizeEconomy(migrated.economy,[current,...queue],offset,garden.plots);
-  return{version:7,postcard:migrated.version<7?null:normalizePostcard(migrated.postcard,migrated.updatedAt,offset),library:normalizeLibrary(migrated.library),layoutVersion:layout.layoutVersion??1,revision:Math.max(0,Math.floor(scalar(migrated.revision,0))),counter:Math.max(0,Math.floor(scalar(migrated.counter,0))),updatedAt:Math.min(now,migrated.updatedAt),plans,economy,routine:savedRoutine(migrated.routine),moments:recentMoments(migrated.moments,now),
+  const library=normalizeLibrary(migrated.library);
+  const postcard=migrated.version<7?null:normalizePostcard(migrated.postcard,migrated.updatedAt,offset);
+  const legacy=migrated.version<8;
+  if(!legacy&&(!plain(migrated.decor)||!plain(migrated.atmosphere)))throw Error('Missing household customization.');
+  const journal=legacy?migrateJournal({garden,library,postcard,economy}):normalizeJournal(migrated.journal,migrated.updatedAt,offset);
+  const decor=normalizeDecor(legacy?undefined:migrated.decor);
+  const atmosphere=atmosphereOptions(legacy?undefined:migrated.atmosphere);
+  return{version:8,journal,decor,atmosphere,postcard,library,layoutVersion:layout.layoutVersion??1,revision:Math.max(0,Math.floor(scalar(migrated.revision,0))),counter:Math.max(0,Math.floor(scalar(migrated.counter,0))),updatedAt:Math.min(now,migrated.updatedAt),plans,economy,routine:savedRoutine(migrated.routine),moments:recentMoments(migrated.moments,now),
     position:clone(migrated.position),needs:Object.fromEntries(NEEDS.map(key=>[key,clamp(scalar(migrated.needs[key],75))])),paused:migrated.paused===true,pausedAt:stamp(migrated.pausedAt),autonomy:migrated.autonomy!==false,
     manualUntil:stamp(migrated.manualUntil),nextAutoAt:stamp(migrated.nextAutoAt),autoIndex:Math.max(0,Math.floor(scalar(migrated.autoIndex,0))),items,current,queue,garden,
     receipts:(Array.isArray(migrated.receipts)?migrated.receipts:[]).slice(-128).map(value=>{
@@ -164,10 +175,11 @@ export function normalizeLifeState(raw,layout,now){
 }
 
 export class HomeLife{
-  constructor({layout,state=null,clock=()=>Date.now(),timezone=Intl.DateTimeFormat().resolvedOptions().timeZone}={}){
-    this.layout=layout;this.clock=clock;this.timezone=timezone;this.navigation=new HomeNavigation(layout);this.catalog=buildCatalog(layout);
-    this.itemMap=new Map(this.catalog.map(item=>[item.id,item]));const now=clock();
-    this.state=state?normalizeLifeState(state,layout,now):{version:7,postcard:null,library:normalizeLibrary(),layoutVersion:layout.layoutVersion??1,revision:0,counter:0,updatedAt:now,position:clone(layout.spawn),needs:{energy:80,hunger:75,hygiene:85,comfort:75},paused:false,pausedAt:now,autonomy:true,manualUntil:0,nextAutoAt:now+15_000,autoIndex:0,items:{},moments:[],routine:null,current:null,queue:[],recent:[],receipts:[],plans:[],garden:createGarden(layout)};
+  constructor({layout,state=null,pendingWish=()=>null,clock=()=>Date.now(),timezone=Intl.DateTimeFormat().resolvedOptions().timeZone}={}){
+    this.layout=layout;this.clock=clock;this.timezone=timezone;this.navigation=new HomeNavigation(layout);this.pendingWish=pendingWish;
+    const full=buildCatalog(layout);this.catalog=playableCatalog(full);this.panelCatalog=playableCatalog(full,true);
+    this.itemMap=new Map(full.map(item=>[item.id,item]));const now=clock();
+    this.state=state?normalizeLifeState(state,layout,now):{version:8,journal:createJournal(),decor:normalizeDecor(),atmosphere:atmosphereOptions(),postcard:null,library:normalizeLibrary(),layoutVersion:layout.layoutVersion??1,revision:0,counter:0,updatedAt:now,position:clone(layout.spawn),needs:{energy:80,hunger:75,hygiene:85,comfort:75},paused:false,pausedAt:now,autonomy:true,manualUntil:0,nextAutoAt:now+15_000,autoIndex:0,items:{},moments:[],routine:null,current:null,queue:[],recent:[],receipts:[],plans:[],garden:createGarden(layout)};
     if(!state)this.state.economy=createEconomy(this.state.garden);
     const grounded=this.navigation.ground(this.state.position);if(!grounded)throw Error('Saved home position is no longer walkable.');this.state.position=grounded;
     this.navigation.prepare(grounded);
@@ -255,12 +267,14 @@ export class HomeLife{
       task.gardenCycle=plot.cycle;
     }
     const route=this.navigation.preparedRoute(this.state.position,task.destination),points=timedRoute(route,time);
-    task.route=points;task.startedAt=time;task.arrivalAt=points.at(-1).at;task.endsAt=task.arrivalAt+this.definition(task).durationMs;
-    if(task.source==='autonomous'&&!task.routine&&['read','desk','rest','sit','look'].includes(task.actionId)){
-      task.endsAt=task.arrivalAt+10*60_000;
+    task.route=points;task.startedAt=time;task.arrivalAt=points.at(-1).at;
+    const workMs=practiceTime(this.state.journal,task,this.definition(task).durationMs);
+    task.endsAt=task.arrivalAt+workMs;
+    if(task.source==='autonomous'&&!task.routine&&['read','desk','rest','sit','draw','cook'].includes(task.actionId)){
+      task.endsAt=task.arrivalAt+practiceTime(this.state.journal,task,10*60_000);
     }
     if(task.routine){
-      task.endsAt=task.routine.key.endsWith('/night')?Math.max(task.arrivalAt,wakeTime(time,this.timezone)):task.arrivalAt+this.definition(task).durationMs*3;
+      task.endsAt=task.routine.key.endsWith('/night')?Math.max(task.arrivalAt,wakeTime(time,this.timezone)):task.arrivalAt+workMs*3;
     }
     if(task.actionId==='read')Object.assign(task,nextChapter(this.state.library,task.bookId));
     this.decorate(task);this.state.current=task;
@@ -278,14 +292,17 @@ export class HomeLife{
   }
   finish(time){
     const task=this.state.current;if(!task)return;
-    const action=this.definition(task);let gains=task.routine?.key.endsWith('/night')?{}:action.gains;
+    const action=this.definition(task);let harvested=null,gains=task.routine?.key.endsWith('/night')?{}:action.gains;
     try{
       if(task.itemId?.startsWith('plot-')){
         const garden=clone(this.state.garden),economy=clone(this.state.economy),plot=garden.plots.find(row=>row.id===task.itemId),harvestCrop=plot.cropId;
         checkHarvestTarget(task,plot);
         if(action.canonical==='sow')useSeed(economy,task);
         applyGardenAction(garden,task.itemId,action.canonical,time,task.gardenCycle,task.cropId);
-        if(action.canonical==='harvest')addHarvest(economy,harvestCrop,CROP_CATALOG.find(crop=>crop.id===harvestCrop).yieldCount);
+        if(action.canonical==='harvest'){
+          addHarvest(economy,harvestCrop,CROP_CATALOG.find(crop=>crop.id===harvestCrop).yieldCount);
+          harvested=harvestCrop;
+        }
         this.state.garden=garden;this.state.economy=economy;
       }
       if(task.commerce)gains=settleCommerce(this.state.economy,task,time);
@@ -296,9 +313,12 @@ export class HomeLife{
     if(task.routine)this.state.routine={...task.routine};
     let completedDetail=task.actionId==='read'?completeChapter(this.state.library,task):null;
     if(task.itemId==='study.desk'&&action.canonical==='draw'){
-      this.state.postcard=nextPostcard(this.state.postcard,time);
-      completedDetail={kind:'draw',text:`画了一张《${postcardTitle(this.state.postcard)}》明信片，挂在了走廊`};
+      const {skills,found}=this.state.journal;
+      this.state.postcard=nextPostcard(this.state.postcard,time,skillLevel(skills.painting+1),found);
+      completedDetail={kind:'draw',text:`画了一张《${postcardTitle(this.state.postcard)}》明信片${this.state.journal.pinned?'，收进了手账':'，挂在了走廊'}`};
     }
+    if(action.canonical==='read'&&completedDetail)gains={...gains,comfort:gains.comfort+2*(skillLevel(this.state.journal.skills.reading)-1)};
+    logCompletion(this.state,task,action.canonical,time,harvested,completedDetail);
     rememberMoment(this.state.moments,task,time,this.state.economy.transactions.at(-1),completedDetail);
     for(const [key,gain] of Object.entries(gains))this.state.needs[key]=clamp(this.state.needs[key]+gain);
     if(task.itemId){const item=this.itemState(task.itemId);item.uses++;item.lastAction=task.actionId;item.active=false;item.effect=task.effect;if(action.canonical==='toggle')item.on=!item.on;}
@@ -327,10 +347,16 @@ export class HomeLife{
       task.routine={key,index};return task;
     }
     const preferred=needs.energy<38?['sleep','nap','rest']:needs.hunger<40?['eat','snack','cook']:needs.hygiene<40?['shower','wash','bath']:needs.comfort<45?['tea','read','rest']:['read','rest','tea','look','desk','drink','sit'];
-    const choices=this.catalog.flatMap(item=>item.actions.filter(a=>preferred.includes(a.canonical)&&!COMMERCE_ACTIONS.has(a.canonical)&&item.kind!=='plot').map(action=>({item,action})));
+    const avoid=this.pendingWish(time);
+    const choices=this.catalog.flatMap(item=>item.actions.filter(a=>preferred.includes(a.canonical)&&a.canonical!==avoid&&!COMMERCE_ACTIONS.has(a.canonical)&&item.kind!=='plot').map(action=>({item,action})));
     if(!choices.length)return null;
     choices.sort((a,b)=>preferred.indexOf(a.action.canonical)-preferred.indexOf(b.action.canonical));
     const priority=needs.energy<38||needs.hunger<40||needs.hygiene<40||needs.comfort<45;
+    const favorite=favoriteSkill(this.state.journal);
+    const bias=favorites[favorite];
+    if(!priority&&bias&&this.state.autoIndex%5===4&&bias[1]!==avoid){
+      this.state.autoIndex++;return this.makeTask(...bias,'autonomous',time);
+    }
     const chosen=choices[priority?0:this.state.autoIndex++%choices.length];
     return this.makeTask(chosen.item.id,chosen.action.id,'autonomous',time);
   }
@@ -396,8 +422,40 @@ export class HomeLife{
     }
     return garden;
   }
+  setDecor(input){
+    if(!plain(input)||Object.keys(input).some(k=>!['itemId','styleId','purchase'].includes(k)))throw commerceError('请选择家具和款式。');
+    const {itemId,styleId,purchase}=input;
+    const style=decorStyle(itemId,styleId);
+    if(!style||typeof purchase!=='boolean')throw commerceError('款式不存在。');
+    const {decor,economy,current,queue}=this.state;
+    if(!ownsStyle(decor,itemId,styleId)){
+      if(!purchase)throw commerceError('尚未购买这款家具。');
+      const {wallet}=economySnapshot(economy,[current,...queue]);
+      if(wallet.available<style.price)throw commerceError('可用金币不足，正在结算的订单会预留金币。');
+      economy.balance-=style.price;
+      (decor.owned[itemId]??=[]).push(styleId);
+      // A direct purchase settles now. It has a journal entry but no walking task.
+      rememberMoment(this.state.moments,{id:'task-'+(++this.state.counter),itemId,source:'manual'},
+        this.state.updatedAt,null,{kind:'furniture',text:'为'+this.itemMap.get(itemId).label+'添了「'+style.label+'」，花了 '+style.price+' 金币'});
+    }
+    if(styleId==='default')delete decor.equipped[itemId];
+    else decor.equipped[itemId]=styleId;
+    this.touch();
+  }
+  framePostcard(id){
+    if(id!==null&&(!postcardTitle({id})||!Object.hasOwn(this.state.journal.found,id)))throw Error('请先画好这张明信片。');
+    this.state.journal.pinned=id;this.touch();
+  }
+  setAtmosphere(options){
+    this.state.atmosphere=atmosphereOptions(options);this.touch();
+  }
+  checkAction(itemId,actionId){
+    const action=this.definition({itemId,actionId});
+    if(!supportedAction(itemId,action.canonical))throw Error('这个物件暂不支持此动作。');
+  }
   command({itemId,actionId,enqueue=false,cropId,bookId}={}){
     if(typeof itemId!=='string'||typeof actionId!=='string'||typeof enqueue!=='boolean')throw Error('请选择物件和动作。');
+    this.checkAction(itemId,actionId);
     this.advance();const now=this.state.updatedAt,task=this.makeTask(itemId,actionId,'manual',now,undefined,cropId);
     if(bookId!==undefined){if(task.actionId!=='read'||!findBook(bookId))throw Error('请从书架上选一本书。');task.bookId=bookId;}
     if(COMMERCE_ACTIONS.has(this.definition(task).canonical))throw commerceError('请从购物、出售、茶单或背包中选择具体商品。');
@@ -500,6 +558,7 @@ export class HomeLife{
       const grounded=this.navigation.ground(position);if(!grounded)throw Error('请选择可以行走的地面。');
       task=this.makeTask(null,'walk','autonomous',now,grounded);
     }else if(operation==='command'&&typeof itemId==='string'&&typeof actionId==='string'){
+      this.checkAction(itemId,actionId);
       task=this.makeTask(itemId,actionId,'autonomous',now,undefined,cropId);
       if(bookId!==undefined){if(actionId!=='read'||!findBook(bookId))throw Error('请选择可以阅读的书籍。');task.bookId=bookId;}
       if(COMMERCE_ACTIONS.has(this.definition(task).canonical)||task.seedItemId)throw commerceError('自主生活不会购买、出售或消耗付费物品，请由使用者明确安排。');

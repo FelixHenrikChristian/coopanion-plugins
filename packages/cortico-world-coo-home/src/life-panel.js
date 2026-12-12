@@ -1,5 +1,6 @@
 import {icon} from './ui-icons.js';
 import {createGardenPanel} from './garden-panel.js';
+import {DECOR} from './decor.js';
 import {postcardTitle} from './postcards.js';
 // Paths carry host timestamps. Drawing never determines task completion.
 function routePose(route,now,fallback){
@@ -26,7 +27,7 @@ export function interactionPlacement({x,y,width,height,count,details=false}){
   return {x:clamp(x,half+12,width-half-12),y:clamp(y,56-titleY,height-bottom-16),pillWidth,titleY,footerY,buttons};
 }
 
-export function createLifePanel({root,scene,actor,ctx,signal,send,feedback,onCommerce=()=>{},onCatalog=()=>{}}){
+export function createLifePanel({root,scene,actor,ctx,signal,send,feedback,onHomeOption=()=>{},onStageTap=()=>false,onCommerce=()=>{},onCatalog=()=>{}}){
   const layer=document.createElement('div');layer.className='coo-home-life';
   layer.innerHTML=`<div class="coo-home-menu" role="group" aria-label="物件交互选项" hidden><svg class="coo-home-menu-link" aria-hidden="true"><line x1="0" y1="0" x2="0" y2="0"/></svg><span class="coo-home-menu-anchor" aria-hidden="true"></span><div class="coo-home-menu-head"><strong></strong><button type="button" data-testid="home-menu-close" aria-label="关闭动作菜单">${icon('close')}</button></div><div class="coo-home-actions"></div></div>
     <section class="coo-home-controls" aria-label="家园生活状态"><div class="coo-life-heading"><div class="coo-life-emblem">${icon('home')}</div><div><span class="coo-eyebrow">此刻的生活</span><div class="coo-home-activity" data-testid="home-activity" role="status">正在读取进度…</div></div><button type="button" class="coo-icon-button" data-testid="home-cancel" aria-label="取消当前任务与计划" title="取消当前任务与计划" disabled>${icon('close')}</button></div><div class="coo-home-needs" data-testid="home-needs"></div><div class="coo-home-save" data-testid="home-save-warning" role="status" hidden></div><footer class="coo-home-controls-row"><button type="button" data-testid="home-pause">${icon('pause')}<span>暂停生活</span></button><label class="coo-life-autonomy"><input type="checkbox" data-testid="home-autonomy"><i></i>自主生活</label><details class="coo-plan-count" hidden><summary data-testid="home-plan-toggle"></summary><ol data-testid="home-plan-steps" aria-label="接下来的安排"></ol></details></footer></section>`;
@@ -94,7 +95,7 @@ export function createLifePanel({root,scene,actor,ctx,signal,send,feedback,onCom
     if(hadState&&recentKey&&recentKey!==lastRecent&&recent.outcome==='completed'){
       const entry=catalog.get(recent.itemId),action=entry?.actions.find(value=>value.id===recent.actionId);
       const artwork=recent.itemId==='study.desk'&&recent.actionId==='draw'&&recent.at===life.postcard?.completedAt?postcardTitle(life.postcard):null;
-      if(artwork)feedback(`画好了《${artwork}》，已挂在走廊。`);
+      if(artwork)feedback(`画好了《${artwork}》，${life.journal?.pinned?'已收进手账':'已挂在走廊'}。`);
       else feedback(entry?`${entry.label} · ${action?.label??'活动'}已完成`:'已走到目的地。');
     }
     if(hadState&&recentKey&&recentKey!==lastRecent&&recent.outcome==='cancelled'&&recent.reason)feedback(recent.reason);
@@ -119,7 +120,7 @@ export function createLifePanel({root,scene,actor,ctx,signal,send,feedback,onCom
       const value=life.items?.[id];if(!value)continue;
       visuals[id]={power:value.on!==false,...(id==='genkan.washer'?{running:!life.paused&&!!value.active&&value.effect==='laundry'}:{})};
     }
-    const design=life.postcard?.id??null;
+    const design=life.journal?.pinned??life.postcard?.id??null;
     if(design!==lastGalleryDesign){scene.setGalleryPostcard?.(design);lastGalleryDesign=design;}
     const visualKey=JSON.stringify(visuals);
     if(visualKey!==lastVisualKey){scene.setFurnitureVisuals?.(visuals);lastVisualKey=visualKey;}
@@ -179,6 +180,8 @@ export function createLifePanel({root,scene,actor,ctx,signal,send,feedback,onCom
     actions.replaceChildren();
     if(!entry){const text=document.createElement('span');text.textContent='正在读取可用动作…';actions.append(text);refreshMenu();return;}
     const choices=[...entry.actions];
+    if(Object.hasOwn(DECOR,entry.id))choices.push({id:'decor',label:'更换款式'});
+    if(entry.id==='corridor.gallery')choices.push({id:'album',label:'挑选明信片'});
     if(['kitchen.stove','kitchen.prepCart'].includes(entry.id))choices.push({id:'recipe',label:'用收成做菜'});
     if(['living.shelf','study.books'].includes(entry.id))choices.push({id:'books',label:'选一本书'});
     for(const action of choices){
@@ -189,6 +192,7 @@ export function createLifePanel({root,scene,actor,ctx,signal,send,feedback,onCom
         if(entry.id.startsWith('plot-')&&['look','view','inspect','查看'].includes(button.dataset.canonical)){closeMenu();garden.showDetails(entry.id,button);return;}
         if(button.dataset.canonical==='sow'){closeMenu();garden.chooseCrop(entry,action,button);return;}
         const canonical=button.dataset.canonical;
+        if(canonical==='decor'||canonical==='album'){closeMenu();onHomeOption(canonical,entry);return;}
         if(canonical==='books'){selectBook(entry);return;}
         if(canonical==='recipe'){closeMenu();onCommerce('cook',{button});return;}
         if(['shop','buy','sell','orderTea','consume'].includes(canonical)){
@@ -235,7 +239,8 @@ export function createLifePanel({root,scene,actor,ctx,signal,send,feedback,onCom
     pointers.delete(event.pointerId);const start=down;down=null;
     if(!start||start.id!==event.pointerId||Math.hypot(event.clientX-start.x,event.clientY-start.y)>5)return;
     const rect=scene.canvas.getBoundingClientRect(),x=event.clientX-rect.left,y=event.clientY-rect.top;
-    const surface=scene.pickSurface(x,y);if(surface?.itemId)return;closeMenu();if(!surface||surface.normal?.[1]<.8)return;
+    if(onStageTap()){closeMenu();return;}
+    const surface=scene.pickSurface(x,y);if(surface?.itemId&&catalog.has(surface.itemId))return;closeMenu();if(!surface||surface.normal?.[1]<.8)return;
     const target=scene.pickWalkable?.(x,y),position=target?.position??target?.point;
     if(!position)return;void invoke('walk',[{position}]);
   },{signal});
@@ -244,5 +249,5 @@ export function createLifePanel({root,scene,actor,ctx,signal,send,feedback,onCom
     goods=new Map((result.economy?.items??[]).map(item=>[item.id,item]));paintPlan();
     if(selected)selectItem(scene.getItem(selected));
   }).catch(()=>{if(!signal.aborted)feedback('暂时无法读取家具动作，请重新打开家园。');});
-  return {receive,selectItem,update,presence,getState:()=>life?structuredClone(life):null,dispose(){if(shelf.open)shelf.close();shelf.remove();garden.dispose();layer.remove();}};
+  return {receive,selectItem,closeMenu,update,presence,getState:()=>life?structuredClone(life):null,dispose(){if(shelf.open)shelf.close();shelf.remove();garden.dispose();layer.remove();}};
 }

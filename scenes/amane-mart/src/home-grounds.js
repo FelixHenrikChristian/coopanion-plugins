@@ -298,7 +298,7 @@ export function buildHomeGrounds(k, register) {
     rod(details,[x-.22,1.02*s,z],[x+.23,1.02*s,z],.018,.018,'#6b7466');
   }
   streetTree(-9.87,8.42,.93);streetTree(16.10,8.38,.89);
-  scatter(details,new THREE.IcosahedronGeometry(1,1),urbanCrowns);
+  scatter(details,new THREE.IcosahedronGeometry(1,1),urbanCrowns).name='Street crowns';
   function scatter(parent,geo,items,matOptions={}){
     if(!items.length)return;
     const m=new THREE.MeshStandardMaterial({roughness:.82,flatShading:true,...matOptions});

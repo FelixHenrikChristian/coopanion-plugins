@@ -28,6 +28,8 @@ the existing `amane:home-item` / `amane:home-view` events.
 | Method or property | Contract |
 | --- | --- |
 | `element`, `canvas` | The scene-owned container and WebGL canvas. |
+| `setAtmosphere({season, weather, holiday})`, `getAtmosphere()` | Preview a local climate and get the resolved values. Use spring, summer, autumn, winter for seasons, clear, rain, snow for weather and none, christmas, newyear for holidays. Any field may be auto. Pass an empty object to restore the calendar. |
+| `setFurnitureStyles(map)`, `getFurnitureStyles()` | Apply or read a map of stable furniture IDs to style IDs, for example `{'bedroom.bed':'indigo'}`. Omitted items return to their original style. The World handles purchases and saving. |
 | `listItems()`, `getItem(id)` | Serializable copies of the furniture/plot registry. |
 | `getObject(id)` | A local Three.js object for visual integration; never send it over a host message bridge. |
 | `getView()`, `setView(mode)` | `exterior`, `walls`, `cutaway`, or `open`. |

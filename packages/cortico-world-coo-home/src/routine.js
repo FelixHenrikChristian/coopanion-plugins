@@ -1,7 +1,7 @@
 const HOUR = 3_600_000;
 const periods = [
   {id:'night', start:23, label:'夜间睡眠', steps:[['bedroom.bed','sleep']]},
-  {id:'morning', start:7, label:'起床与早餐', steps:[['bathroom.sink','brush'],['bedroom.wardrobe','dress'],['dining.dining','eat']]},
+  {id:'morning', start:7, label:'起床与早餐', steps:[['bathroom.sink','brush'],['living.water','drink'],['dining.dining','eat']]},
   {id:'study', start:9, label:'上午书房时光', steps:[['study.desk','desk'],['study.books','read']]},
   {id:'lunch', start:12, label:'准备午餐', steps:[['kitchen.stove','cook'],['dining.dining','eat']]},
   {id:'afternoon', start:14, label:'午后小憩', steps:[['dining.teaCabinet','tea'],['study.desk','draw']]},
