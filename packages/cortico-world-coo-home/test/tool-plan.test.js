@@ -24,6 +24,36 @@ test('strict nullable tool slots work for catalog, status and TV; unrelated valu
   assert.equal(f.world.life.state.current.id,accepted.taskId);await f.world.stop();
 });
 
+test('desktop action alias preserves strict catalog, command validation and retry identity',async t=>{
+  const f=fixture();
+  await f.world.start();
+  t.after(()=>f.world.stop());
+  const {operation,...slots}=strict({operation:'catalog'});
+  const catalog=await tool(f,{action:operation,...slots});
+  assert.equal(catalog.ok,true,catalog.error);
+  assert.deepEqual(catalog,await tool(f,strict({operation})));
+  assert.equal((await tool(f,{action:'status'})).ok,true);
+  assert.equal((await tool(f,strict({action:'status'}))).ok,true);
+  assert.equal((await tool(f,{operation:'status',action:'status'})).ok,true);
+
+  const seat={itemId:'living.sofa',actionId:'sit'};
+  const accepted=await tool(f,{...slots,action:'command',...seat},'seat');
+  assert.equal(accepted.accepted,true);
+  const retry=await tool(f,strict({operation:'command',...seat}),'seat');
+  assert.equal(retry.duplicate,true);
+  assert.equal(retry.taskId,accepted.taskId);
+  for(const args of [
+    {action:'catalog',operation:'cancel'},
+    {operation:'status',action:'pause'},
+    {action:'read'},{action:null},{action:'command',itemId:'living.sofa'},
+    {action:'catalog',actionId:'sit'},{action:'status',extra:null},
+    {action:'cancel',itemId:'living.sofa'},
+  ]){
+    assert.equal((await tool(f,args,'invalid')).ok,false);
+  }
+  assert.equal(f.world.life.state.current.id,accepted.taskId);
+});
+
 test('a delivered harvest invitation redeems only those original crop cycles, once across user turns and restart',async()=>{
   const f=fixture();await f.world.start();
   try{

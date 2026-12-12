@@ -13,7 +13,15 @@ import {HOME_DEFAULTS,HOME_SETTING_KEYS,homeConfigGroups,readHomeConfig,migrateH
 import {economyCatalog} from './economy.js';
 
 const OPERATIONS=['status','catalog','command','gardenPlan','acceptHarvest','acceptTV','declineTV','commerce','walk','cancel','pause','resume'];
-const PARAMETERS={operation:{type:'string',enum:OPERATIONS},itemId:{type:['string','null']},actionId:{type:['string','null']},cropId:{type:['string','null'],enum:[...CROP_CATALOG.map(crop=>crop.id),null]},plotIds:{type:['array','null'],items:{type:'string'},minItems:1,maxItems:8},position:{type:['array','null'],items:{type:'number'},minItems:3,maxItems:3},enqueue:{type:['boolean','null']}};
+const PARAMETERS={
+  operation:{type:'string',enum:OPERATIONS,description:'家园操作。查目录用 operation="catalog"，查状态用 operation="status"，使用家具用 operation="command"。'},
+  itemId:{type:['string','null']},
+  actionId:{type:['string','null'],description:'物件的动作 ID，例如 sit。仅在 operation="command" 时填写。'},
+  cropId:{type:['string','null'],enum:[...CROP_CATALOG.map(crop=>crop.id),null]},
+  plotIds:{type:['array','null'],items:{type:'string'},minItems:1,maxItems:8},
+  position:{type:['array','null'],items:{type:'number'},minItems:3,maxItems:3},
+  enqueue:{type:['boolean','null']},
+};
 Object.assign(PARAMETERS,{bookId:{type:['string','null'],enum:[...BOOKS.map(b=>b.id),null]},eatAfter:{type:['boolean','null']},offerId:{type:['string','null']},kind:{type:['string','null'],enum:['buy','sell','tea','consume','cook',null]},lines:{type:['array','null'],minItems:1,maxItems:20,items:{type:'object',additionalProperties:false,required:['itemId','quantity'],properties:{itemId:{type:'string'},quantity:{type:'integer',minimum:1,maximum:1_000_000_000}}}},seatId:{type:['string','null'],enum:['teahouse.cushion.front','teahouse.cushion.back',null]}});
 const TOOL={name:'coo_home',strict:true,description:'查询和控制独立的 coo 家园。先用 catalog 找物件、动作和作物。不适用的字段填 null。command/walk 安排单项活动；gardenPlan 用 plotIds 和 cropId 一次安排最多8块田的播种及首次浇水，自动跳过已种同作物或被其他作物占用的田，不会铲除现有作物。批量种田必须用 gardenPlan，不能逐条发送互相覆盖的播种指令。回执 accepted/queued 仅表示安排，只有 recent 或 plans 的 completed 才表示完成。status 的 schedule 表示当前作息和待完成步骤，current 为正在执行的活动；moments 提供近两天已完成的生活片段，回答今天的活动时按 localDay 筛选，只转述记录中的事实。不会操作桌面角色或衣装。',tags:['read','act','write'],parameters:{type:'object',additionalProperties:false,required:Object.keys(PARAMETERS),properties:PARAMETERS}};
 TOOL.description+=' commerce 用 kind=buy/sell/tea/consume 和 lines[{itemId,quantity}] 安排购物、卖菜、茶房品茶或食用背包食品。目录 economy 包含合法商品与固定价格；先查金币、库存和预留量。只有用户明确要求才可消费或卖菜。买卖须走到便利店柜台，茶饮须走到茶房坐垫，完成才结算。付费种子每包种一畦，小葱种子无限免费。不要直接 command buy/sell/orderTea/consume。';
@@ -25,7 +33,16 @@ TOOL.description+=' 桌面角色可以邀请主人一起看电视。仅在桌面
 export const DESCRIBE=Object.freeze({tools:[TOOL],events:[{type:'coo-home.garden',description:'独立家园的作物成熟与采收近况；不会包含家园聊天记录。',trigger:'debounce'},{type:'coo-home.life',description:'从已完成的家园活动中选取日常片段。晚间空闲时，Coo 也可以邀请主人一起看电视。',trigger:'debounce'}]});
 const plain=value=>!!value&&typeof value==='object'&&!Array.isArray(value);
 function toolArgs(value){
-  if(!plain(value)||!OPERATIONS.includes(value.operation))throw safeError('HOME_COMMAND','请选择有效的家园操作。');
+  if(!plain(value))throw safeError('HOME_COMMAND','请选择有效的家园操作。');
+  // Some desktop calls use action for the operation. Keep actionId for furniture.
+  if(Object.hasOwn(value,'action')){
+    const {action,operation,...fields}=value;
+    if(action!=null&&operation!=null&&action!==operation){
+      throw safeError('HOME_COMMAND','operation 和 action 指定了不同的家园操作，请仅填写 operation。');
+    }
+    value={operation:operation??action,...fields};
+  }
+  if(!Object.hasOwn(value,'operation')||!OPERATIONS.includes(value.operation))throw safeError('HOME_COMMAND','请用 operation 指定家园操作，例如 operation="catalog"。');
   if(Object.keys(value).some(key=>!Object.hasOwn(PARAMETERS,key)))throw safeError('HOME_COMMAND','家园操作包含不支持的参数。');
   // Responses strict schemas fill all optional slots. Only known null slots
   // mean omitted; unknown keys and unrelated non-null values still fail closed.

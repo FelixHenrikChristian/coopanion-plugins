@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { fixtureConstitution } from './provider-control.mjs';
+import { DESCRIBE } from '../../src/index.js';
 
 export async function verifyHostChat({ provider, invoke, json, origin, stream, until, pause, original, configFile }) {
   const marker = 'NEUTRAL_HOME_ONLY_MESSAGE';
@@ -65,7 +66,10 @@ export async function verifyHostChat({ provider, invoke, json, origin, stream, u
   await writeFile(configFile, JSON.stringify(config));
 
   const desktopMarker = 'NEUTRAL_DESKTOP_HOME_COMMAND';
+  const schema = DESCRIBE.tools.find(tool => tool.name === 'coo_home').parameters;
+  const otherSlots = Object.fromEntries(schema.required.filter(key => key !== 'operation').map(key => [key, null]));
   await provider.plan({ id: 'desktop-bridge', match: desktopMarker, steps: [
+    { calls: [{ id: 'desktop-catalog', args: { action: 'catalog', ...otherSlots } }] },
     { calls: [{ id: 'desktop-home-call', args: { operation: 'command', itemId: 'living.sofa', actionId: 'sit' } }] },
     { text: 'Neutral desktop receipt acknowledged.' },
   ] });
@@ -75,9 +79,18 @@ export async function verifyHostChat({ provider, invoke, json, origin, stream, u
   desktop.send(JSON.stringify({ t: 'send', id: 'neutral-desktop-message', text: desktopMarker }));
   await json(origin, '/api/run/resume', {});
   const task = await until(async () => { const s = await invoke('status'); return s.life.current?.itemId === 'living.sofa' && s.life.current; }, 'desktop-to-home official tool dispatch');
-  await until(async () => (await provider.audit()).filter(r => r.kind === 'request' && r.plan === 'desktop-bridge' && r.index >= 0).length >= 2, 'desktop received tool result');
+  const desktopRequests = await until(async () => {
+    const requests = (await provider.audit()).filter(r => r.kind === 'request' && r.plan === 'desktop-bridge' && r.index >= 0);
+    return requests.length >= 3 && requests;
+  }, 'desktop received both tool results');
   await json(origin, '/api/run/pause', {});
-  const desktopRequest = (await provider.audit()).find(r => r.kind === 'request' && r.plan === 'desktop-bridge' && r.index === 1);
+  const declared = desktopRequests[0].tools.find(tool => tool.name === 'coo_home');
+  assert.deepEqual(declared.parameters, schema);
+  const catalogReceipt = desktopRequests[1].input.findLast(item => item.type === 'function_call_output' && item.call_id === 'desktop-catalog');
+  const catalog = JSON.parse(catalogReceipt.output);
+  assert.equal(catalog.ok, true, catalog.error);
+  assert.ok(catalog.items.some(item => item.id === 'living.sofa' && item.actions.some(action => action.id === 'sit')));
+  const desktopRequest = desktopRequests[2];
   const receipt = desktopRequest.input.findLast(item => item.type === 'function_call_output' && item.call_id === 'desktop-home-call');
   assert.ok(receipt, 'The real Core never returned the household tool receipt to its model');
   const acceptedDesktop = JSON.parse(receipt.output);

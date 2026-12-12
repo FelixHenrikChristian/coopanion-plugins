@@ -43,7 +43,8 @@
               "cancel",
               "pause",
               "resume"
-            ]
+            ],
+            "description": "家园操作。查目录用 operation=\"catalog\"，查状态用 operation=\"status\"，使用家具用 operation=\"command\"。"
           },
           "itemId": {
             "type": [
@@ -55,7 +56,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "物件的动作 ID，例如 sit。仅在 operation=\"command\" 时填写。"
           },
           "cropId": {
             "type": [
