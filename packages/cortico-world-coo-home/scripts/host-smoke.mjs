@@ -23,6 +23,62 @@ const sockets=new Set();let child,browser,logs='',exited=false;
 const report={fixture:'isolated Coopanion Core and generated Figure API 2 packages',checks:{}};
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 async function until(fn,label,timeout=20_000){const end=Date.now()+timeout;for(;;){const value=await fn();if(value)return value;if(Date.now()>end)throw Error(`Timed out: ${label}`);await pause(100);}}
+async function verifyHomeViewport(page,origin){
+  const initial=page.viewportSize(),home=page.getByTestId('coo-home-root');
+  const measure=async(fullscreen=false)=>{
+    const result=await home.evaluate(async root=>{
+      // Let the scene's ResizeObserver apply the new canvas dimensions.
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+      const slot=root.parentElement,box=root.getBoundingClientRect();
+      const full=document.fullscreenElement===root;
+      const bottom=full?innerHeight:slot.getBoundingClientRect().bottom-parseFloat(getComputedStyle(slot).paddingBottom);
+      const bounds=selector=>root.querySelector(selector).getBoundingClientRect();
+      const controls=['.coo-home-toolbar-actions','.coo-home-controls','.coo-home-controls-row','.house-toggle'];
+      const outside=controls.filter(selector=>{
+        const b=bounds(selector);
+        return !b.width||!b.height||b.left<box.left-1||b.top<box.top-1||b.right>box.right+1||b.bottom>box.bottom+1;
+      });
+      const canvas=bounds('.coo-home-stage canvas');
+      return {width:box.width,height:box.height,full,outside,
+        overflow:slot.scrollHeight-slot.clientHeight,bottomGap:bottom-box.bottom,
+        fits:box.left>=0&&box.top>=0&&box.right<=innerWidth+1&&box.bottom<=innerHeight+1,
+        fills:Math.abs(canvas.width-box.width)<=1&&Math.abs(canvas.height-box.height)<=1};
+    });
+    assert.equal(result.full,fullscreen);
+    assert.ok(result.fits&&result.fills&&Math.abs(result.bottomGap)<=1,JSON.stringify(result));
+    assert.deepEqual(result.outside,[]);
+    if(!fullscreen)assert.ok(result.overflow<=1,'World page should not scroll to reach the bottom controls');
+    return [Math.round(result.width),Math.round(result.height)];
+  };
+  const sizes={};
+  for(const [width,height] of [[800,600],[960,640],[1024,700],[1280,720],[1440,960],[1200,820]]){
+    await page.setViewportSize({width,height});
+    sizes[width+'x'+height]=await measure();
+    if(width===800||width===1200){
+      await home.getByTestId('home-chat-toggle').click();
+      const chat=home.getByTestId('home-chat-panel');
+      await chat.waitFor({state:'visible'});
+      assert.ok(await chat.evaluate(el=>el.scrollHeight<=el.clientHeight+1),'Chat footer should be visible without scrolling the drawer');
+      await home.getByTestId('home-chat-close').click();
+    }
+  }
+  // Playwright denies unlisted permissions when granting local-network access.
+  await page.bringToFront();
+  await page.context().clearPermissions();
+  try{
+    const toggle=home.getByTestId('home-fullscreen');
+    await toggle.click();
+    await until(()=>home.evaluate(el=>document.fullscreenElement===el),'enter fullscreen');
+    assert.deepEqual(await measure(true),[1200,820]);
+    await toggle.click();
+    await until(()=>home.evaluate(()=>!document.fullscreenElement),'leave fullscreen');
+    assert.deepEqual(await measure(),sizes['1200x820']);
+  }finally{
+    await page.context().grantPermissions(['local-network-access'],{origin});
+    await page.setViewportSize(initial);
+  }
+  return sizes;
+}
 async function freePort(){const server=createServer();await new Promise((ok,bad)=>{server.once('error',bad);server.listen(0,'127.0.0.1',ok);});const port=server.address().port;await new Promise(ok=>server.close(ok));return port;}
 async function json(origin,path,body){
   if(path.endsWith('/panels/home/status'))body??={args:[]};
@@ -204,6 +260,10 @@ try{
       await (id==='home'?page.getByTestId('coo-home-root'):page.locator(id==='settings'?'.configview':'.template-library')).waitFor();
     };
     report.checks.chatBrowser=await verifyHostBrowserChat({page,provider,invoke,invokePanel,openPanel,until,homePrompt,prefix:()=>json(origin,'/api/prompts/prefix')});
+    await openPanel('settings');await openPanel('home');
+    await until(async()=>await page.getByTestId('home-status').innerText()==='已跟随当前角色','reopen home after switching tabs');
+    report.checks.viewport=await verifyHomeViewport(page,origin);
+    assert.deepEqual(errors,[],'Resizing and toggling fullscreen should not cause page errors');
   }
   await json(origin,'/api/worlds/activation',{id:'desktop-pet',enabled:false});
   await until(()=>feed.values.findLast(value=>value.appearance)?.appearance.connected===false,'disconnect event');

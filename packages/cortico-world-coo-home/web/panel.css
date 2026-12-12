@@ -1,6 +1,9 @@
 /* Lightweight DOM UI: no backdrop filters, canvas widgets or perpetual animation. */
 .coo-home-root{--coo-paper:#f4f1e9;--coo-card:#fffdf7;--coo-ink:#273b3a;--coo-muted:#78847d;--coo-line:#d8ded2;--coo-sage:#608c78;--coo-accent:#b47755;--coo-shadow:0 10px 36px #08131d24;font-family:Inter,system-ui,"Microsoft YaHei",sans-serif;color:var(--coo-ink);font-size:13px;line-height:1.5;color-scheme:light}
-.coo-home-root{position:relative;width:100%;height:clamp(500px,80vh,1100px);min-height:460px;overflow:hidden;isolation:isolate;background:#090d17;border-radius:18px;container-type:inline-size}
+.coo-home-root{position:relative;width:100%;height:100%;min-width:0;min-height:0;overflow:hidden;isolation:isolate;background:#090d17;border-radius:18px;container-type:size}
+/* World gives its panels a flex column below the tabs. Override the default
+   non-shrinking item on this section only, leaving the host's gutters intact. */
+section.coo-home-root{flex:1 1 0%}
 .coo-home-root:fullscreen{width:100vw;max-width:none;height:100vh;margin:0;border-radius:0}
 .coo-home-root *{box-sizing:border-box}
 .coo-home-root [hidden]{display:none!important}
@@ -119,7 +122,8 @@
 .coo-home-root .amane-scene .house-toggle{right:20px;bottom:18px;min-height:36px;padding:0 12px;background:#f4f1e9ed;border:1px solid #fffc;color:var(--coo-ink);border-radius:22px;font-size:11px;box-shadow:var(--coo-shadow)}
 .coo-home-root .amane-scene .house-toggle svg{stroke:#85977c;width:17px;height:17px}.coo-home-root .amane-scene .view-step{color:#92998b;border-color:#b3bcac55;font-size:9px}
 @container (max-width:800px){.coo-home-root .coo-tool-button span{display:none}.coo-home-root .coo-tool-button{width:37px;height:37px;padding:9px}.coo-home-root .coo-home-controls{width:330px}.coo-home-root.coo-chat-open .coo-home-controls{width:300px}.coo-home-root .coo-home-chat{width:320px}.coo-home-root .coo-home-needs{gap:10px 12px}}
-@container (max-width:680px){.coo-home-root.coo-chat-open .coo-home-controls{display:none}.coo-home-root .coo-home-brand>svg{display:none}.coo-home-root .coo-home-controls{bottom:66px}.coo-home-root .coo-home-item{bottom:280px}.coo-home-root .coo-home-chat{width:360px}.coo-home-root .coo-home-toolbar{top:14px;left:16px;right:16px}.coo-home-root .coo-home-garden-overlay{padding:16px}.coo-home-root .coo-home-garden-dialog{padding:20px}.coo-home-root .coo-home-status{max-width:150px;font-size:9px}}
+@container (max-width:680px){.coo-home-root.coo-chat-open .coo-home-controls{display:none}.coo-home-root .coo-home-brand>svg{display:none}.coo-home-root .coo-home-chat{width:360px}.coo-home-root .coo-home-toolbar{top:14px;left:16px;right:16px}.coo-home-root .coo-home-garden-overlay{padding:16px}.coo-home-root .coo-home-garden-dialog{padding:20px}.coo-home-root .coo-home-status{max-width:150px;font-size:9px}}
+@container (max-width:520px){.coo-home-root .coo-home-controls{bottom:66px}.coo-home-root .coo-home-item{bottom:280px}}
 @media(prefers-reduced-motion:reduce){.coo-home-root *{transition:none!important}}
 
 /* A static DOM inventory: opens on demand and updates only when stock changes. */
@@ -293,4 +297,33 @@
   .coo-home-root .coo-swatch-list small{margin:0}
   .coo-home-root .coo-swatch-list i{display:none}
   .coo-home-root .coo-choice-pane p{margin:6px 1px}
+}
+/* Short World panels need room for the scene, even on a wide display. */
+@container (max-height:600px){
+  .coo-home-root .coo-home-controls{width:310px;padding:10px 13px;border-radius:16px}
+  .coo-home-root .coo-life-heading{margin-bottom:8px}
+  .coo-home-root .coo-life-emblem{width:31px;height:31px}
+  .coo-home-root .coo-home-needs{gap:7px 14px}
+  .coo-home-root .coo-home-controls-row{padding-top:6px;margin-top:8px}
+  .coo-home-root .coo-home-chat{top:66px;bottom:62px;padding:14px;overflow-y:auto;overscroll-behavior:contain}
+  .coo-home-root .coo-home-chat-note{margin:5px 0 8px}
+  .coo-home-root .coo-home-chat-status{margin:6px 0}
+  .coo-home-root .coo-home-chat-footer{margin-top:6px}
+  .coo-home-root .coo-home-chat-form textarea{height:50px}
+  .coo-home-root .coo-commerce-overlay{padding:12px}
+  .coo-home-root .coo-commerce-dialog{padding:15px;overflow-y:auto;overscroll-behavior:contain}
+  .coo-home-root .coo-commerce-intro{margin:6px 0 9px}
+}
+@container (max-height:480px){
+  .coo-home-root .coo-home-toolbar{top:12px;left:14px;right:14px}
+  .coo-home-root .coo-home-controls{left:14px;width:282px;padding:9px 12px}
+  .coo-home-root :is(.coo-life-heading,.coo-home-chat-head) .coo-eyebrow,
+  .coo-home-root .coo-home-chat-note{display:none}
+  .coo-home-root .coo-home-chat{top:58px;right:14px;bottom:58px;padding:10px 13px}
+  .coo-home-root .coo-home-chat-head{margin-bottom:6px}
+  .coo-home-root .coo-home-chat-head h2{font-size:16px;margin:0}
+  .coo-home-root .coo-home-chat-form textarea{display:block;height:40px;min-height:40px;padding:7px 10px}
+  .coo-home-root .coo-home-chat-log{min-height:40px}
+  .coo-home-root .coo-home-chat-status{margin:4px 0}
+  .coo-home-root .coo-home-chat-empty{padding:6px}
 }
