@@ -93,10 +93,13 @@ export class HomePreferences {
       return this.fallback;
     }
     const { mtimeMs, size } = info;
-    if (mtimeMs !== this.cached?.mtimeMs || size !== this.cached?.size) {
+    // A second same-size write can share the timestamp of a fresh file on Windows.
+    const stable = mtimeMs < Date.now() - 50;
+    if (!stable || mtimeMs !== this.cached?.mtimeMs || size !== this.cached?.size) {
       const text = size > 64 * 1024 ? null : textValue(readFileSync(this.nativePath, 'utf8'));
-      this.cached = { mtimeMs, size, text };
+      this.cached = stable ? { mtimeMs, size, text } : null;
       this.fallback = DEFAULT_ENVIRONMENT;
+      return text;
     }
     return this.cached.text;
   }
