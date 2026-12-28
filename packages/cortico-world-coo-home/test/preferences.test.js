@@ -1,236 +1,48 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, writeFile, mkdir, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, readdir, readFile, writeFile, unlink, rm, utimes } from 'node:fs/promises';
+import { basename, dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
-import { join, resolve, dirname, basename } from 'node:path';
 import {
-  HomePreferences,
   DEFAULT_ENVIRONMENT,
   ENVIRONMENT_MAX_LENGTH,
-  normalizePreferences,
+  HOME_PROMPT_KEY,
+  HOME_PROMPT_VARS,
+  HomePreferences,
   homePromptDocument,
   renderHomeTemplate,
 } from '../src/preferences.js';
-import { HomeStore } from '../src/storage.js';
 
 async function fixture(t) {
-  const directory = await mkdtemp(join(tmpdir(), 'coo-home-environment-'));
+  const dataDir = await mkdtemp(join(tmpdir(), 'coo-home-prompt-'));
+  const directory = join(dataDir, 'coo-home');
   t.after(async () => {
-    assert.equal(dirname(resolve(directory)), resolve(tmpdir()));
-    assert.ok(basename(directory).startsWith('coo-home-environment-'));
-    await rm(directory, { recursive: true, force: true });
+    assert.equal(dirname(resolve(dataDir)), resolve(tmpdir()));
+    assert.ok(basename(dataDir).startsWith('coo-home-prompt-'));
+    await rm(dataDir, { recursive: true, force: true });
   });
-  const create = options =>
-    new HomePreferences({ dataDir: directory, native: false, clock: () => 1_000_000, ...options });
-  return { directory, create, path: name => join(directory, 'coo-home', name) };
+  await mkdir(directory);
+  return {
+    dataDir,
+    directory,
+    file: join(directory, 'ENVIRONMENT.md'),
+    legacy: join(directory, 'preferences.json'),
+    async open() {
+      const prefs = new HomePreferences({ dataDir });
+      await prefs.start();
+      return prefs;
+    },
+  };
 }
 
-test('home environment is separately persisted and reset does not touch other home or host files', async t => {
+test('native home document is role-free and only expands declared values and fallbacks', async t => {
   const f = await fixture(t);
-  await mkdir(join(f.directory, 'coo-home'));
-  await writeFile(f.path('state.json'), 'neutral-household-marker');
-  await writeFile(join(f.directory, 'CONSTITUTION.md'), 'neutral-personality-marker');
-  const p = f.create();
-  await p.start();
-  assert.equal(p.text(), DEFAULT_ENVIRONMENT);
-  assert.equal(p.snapshot().isDefault, true);
-  const saved = await p.save({ revision: 0, text: '中性测试家园\r\n窗边留一盏暖灯。' });
-  assert.equal(saved.revision, 1);
-  assert.equal(saved.text, '中性测试家园\n窗边留一盏暖灯。');
-  await p.stop();
-  const reopened = f.create();
-  await reopened.start();
-  assert.equal(reopened.text(), saved.text);
-  const reset = await reopened.reset({ revision: 1 });
-  assert.equal(reset.revision, 2);
-  assert.equal(reset.text, DEFAULT_ENVIRONMENT);
-  await reopened.stop();
-  assert.equal(await readFile(f.path('state.json'), 'utf8'), 'neutral-household-marker');
-  assert.equal(
-    await readFile(join(f.directory, 'CONSTITUTION.md'), 'utf8'),
-    'neutral-personality-marker'
-  );
-  assert.deepEqual(
-    Object.keys(JSON.parse(await readFile(f.path('preferences.json'), 'utf8'))).sort(),
-    ['revision', 'text', 'updatedAt', 'version']
-  );
-});
-
-test('concurrent editors cannot silently overwrite each other and revisions remain monotonic', async t => {
-  const f = await fixture(t),
-    p = f.create();
-  await p.start();
-  const results = await Promise.allSettled([
-    p.save({ revision: 0, text: 'first neutral edit' }),
-    p.save({ revision: 0, text: 'stale neutral edit' }),
-  ]);
-  assert.equal(results[0].status, 'fulfilled');
-  assert.equal(results[1].reason.code, 'HOME_ENV_CONFLICT');
-  assert.equal(p.text(), 'first neutral edit');
-  await assert.rejects(p.reset({ revision: 0 }), error => error.code === 'HOME_ENV_CONFLICT');
-  await p.save({ revision: 1, text: '' });
-  assert.equal(p.text(), '');
-  assert.equal(p.snapshot().isDefault, false);
-  assert.equal(p.snapshot().revision, 2);
-  await p.stop();
-});
-
-test('invalid or oversized text is rejected without changing the active or persisted document', async t => {
-  const f = await fixture(t),
-    p = f.create();
-  await p.start();
-  const original = await readFile(f.path('preferences.json'), 'utf8');
-  for (const text of [null, {}, 'x'.repeat(ENVIRONMENT_MAX_LENGTH + 1), '\u0000', '\ud800'])
-    await assert.rejects(p.save({ revision: 0, text }), error => error.code === 'HOME_ENV_INPUT');
-  await assert.rejects(
-    p.save({ revision: 0, text: 'valid', path: 'not-accepted' }),
-    error => error.code === 'HOME_ENV_INPUT'
-  );
-  await assert.rejects(
-    p.save({ revision: -1, text: 'valid' }),
-    error => error.code === 'HOME_ENV_INPUT'
-  );
-  assert.equal(await readFile(f.path('preferences.json'), 'utf8'), original);
-  assert.equal(p.text(), DEFAULT_ENVIRONMENT);
-  await p.save({ revision: 0, text: 'x'.repeat(ENVIRONMENT_MAX_LENGTH) });
-  assert.equal(p.text().length, ENVIRONMENT_MAX_LENGTH);
-  await p.stop();
-});
-
-test('failed saves retain the active document and remain retryable without reporting success', async t => {
-  const f = await fixture(t),
-    real = new HomeStore(f.directory, { name: 'preferences' });
-  let fail = false,
-    changes = 0;
-  const store = {
-    load: validate => real.load(validate),
-    save: value => (fail ? Promise.reject(Error('neutral-fixture-disk-error')) : real.save(value)),
-    flush: () => real.flush(),
-  };
-  const p = f.create({ store, onChange: () => changes++ });
-  await p.start();
-  fail = true;
-  await assert.rejects(
-    p.save({ revision: 0, text: 'must not become active' }),
-    error => error.code === 'HOME_ENV_STORAGE' && !error.message.includes('fixture')
-  );
-  assert.equal(p.text(), DEFAULT_ENVIRONMENT);
-  assert.equal(p.snapshot().revision, 0);
-  assert.equal(p.snapshot().storage.ok, false);
-  assert.equal(p.snapshot().storage.editable, true);
-  assert.equal(changes, 1);
-  fail = false;
-  await p.save({ revision: 0, text: 'successfully saved' });
-  assert.equal(p.text(), 'successfully saved');
-  assert.equal(p.snapshot().storage.ok, true);
-  await p.stop();
-});
-
-test('future preference versions in primary, pending or backup prevent any downgrade write', async t => {
-  const f = await fixture(t);
-  await mkdir(join(f.directory, 'coo-home'));
-  const names = ['preferences.json', 'preferences.pending.json', 'preferences.backup.json'];
-  for (const future of names) {
-    const originals = Object.fromEntries(
-      names.map(name => [
-        name,
-        JSON.stringify({
-          version: name === future ? 99 : 1,
-          revision: 2,
-          text: 'neutral saved environment',
-          updatedAt: 500,
-        }),
-      ])
-    );
-    for (const [name, text] of Object.entries(originals)) await writeFile(f.path(name), text);
-    const p = f.create();
-    await p.start();
-    assert.equal(p.snapshot().storage.ok, false);
-    assert.equal(p.snapshot().storage.editable, false);
-    assert.throws(
-      () => p.text(),
-      error => error.code === 'HOME_ENV_STORAGE'
-    );
-    await assert.rejects(p.reset({ revision: 0 }), error => error.code === 'HOME_ENV_STORAGE');
-    await p.stop();
-    for (const [name, text] of Object.entries(originals))
-      assert.equal(await readFile(f.path(name), 'utf8'), text);
-  }
-});
-
-test('damaged primary recovers a valid backup but fully corrupt documents are never reset', async t => {
-  const f = await fixture(t),
-    p = f.create();
-  await p.start();
-  await p.save({ revision: 0, text: 'retained backup' });
-  await p.save({ revision: 1, text: 'current' });
-  await p.stop();
-  await writeFile(f.path('preferences.json'), '{partial');
-  const restored = f.create();
-  await restored.start();
-  assert.equal(restored.text(), 'retained backup');
-  await restored.stop();
-  await writeFile(f.path('preferences.backup.json'), '{broken-backup');
-  const broken = f.create();
-  await broken.start();
-  assert.equal(broken.snapshot().storage.editable, false);
-  await assert.rejects(
-    broken.save({ revision: 0, text: 'replacement' }),
-    error => error.code === 'HOME_ENV_STORAGE'
-  );
-  await broken.stop();
-  assert.equal(await readFile(f.path('preferences.json'), 'utf8'), '{partial');
-  assert.equal(await readFile(f.path('preferences.backup.json'), 'utf8'), '{broken-backup');
-});
-
-test('normalization retains only the document schema and stop closes an overlapping startup', async () => {
-  assert.deepEqual(
-    normalizePreferences({
-      version: 1,
-      revision: 2,
-      text: 'neutral',
-      updatedAt: 500,
-      extra: 'not retained',
-    }),
-    { version: 1, revision: 2, text: 'neutral', updatedAt: 500 }
-  );
-  let release, entered;
-  const entry = new Promise(resolve => (entered = resolve)),
-    gate = new Promise(resolve => (release = resolve));
-  const p = new HomePreferences({
-    store: {
-      async load() {
-        entered();
-        await gate;
-        return null;
-      },
-      async save() {},
-      async flush() {},
-    },
-    clock: () => 500,
-  });
-  const start = p.start();
-  await entry;
-  const stop = p.stop();
-  release();
-  await Promise.all([start, stop]);
-  assert.equal(p.started, false);
-  assert.throws(
-    () => p.text(),
-    error => error.code === 'HOME_ENV_STORAGE'
-  );
-});
-
-test('native editor uses a role-free document with declared safe variables and no main-session injection contract', async t => {
-  const f = await fixture(t),
-    doc = homePromptDocument(f.directory);
+  const doc = homePromptDocument(f.dataDir);
+  assert.equal(doc.key, HOME_PROMPT_KEY);
   assert.equal(doc.role, undefined);
-  assert.equal(doc.deploymentPath, f.path('ENVIRONMENT.md'));
-  assert.notEqual(doc.path, doc.deploymentPath);
-  assert.deepEqual(
-    doc.vars.map(value => value.name),
-    ['home.activity', 'home.needs', 'home.garden', 'home.inventory', 'home.wallet']
-  );
+  assert.equal(doc.deploymentPath, f.file);
+  assert.deepEqual(doc.vars, HOME_PROMPT_VARS);
+  assert.equal((await readFile(doc.path, 'utf8')).trim(), DEFAULT_ENVIRONMENT);
   assert.equal(
     renderHomeTemplate('{{home.activity}} / {{home.inventory | 空}} / {{unknown}}', {
       'home.activity': '阅读',
@@ -238,79 +50,88 @@ test('native editor uses a role-free document with declared safe variables and n
     }),
     '阅读 / 空 / {{unknown}}'
   );
-  const p = f.create({ native: true });
-  await p.start();
-  await writeFile(f.path('ENVIRONMENT.md'), '中性编辑：{{home.activity}}');
-  assert.equal(p.text({ 'home.activity': '用餐' }), '中性编辑：用餐');
-  assert.equal(homePromptDocument(f.directory).path, f.path('ENVIRONMENT.md'));
-  await p.stop();
+  const prefs = await f.open();
+  assert.equal(prefs.text(), DEFAULT_ENVIRONMENT);
+  assert.deepEqual(await readdir(f.directory), []);
 });
 
-test('legacy environment migrates once without overriding native edits or reappearing after native reset', async t => {
-  const f = await fixture(t),
-    legacy = f.create();
-  await legacy.start();
-  await legacy.save({ revision: 0, text: 'neutral legacy custom document' });
-  await legacy.stop();
-  const old = await readFile(f.path('preferences.json'), 'utf8');
-  let p = f.create({ native: true });
-  await p.start();
-  assert.equal(p.text(), 'neutral legacy custom document');
-  await p.stop();
-  await writeFile(f.path('ENVIRONMENT.md'), 'new native editor text');
-  p = f.create({ native: true });
-  await p.start();
-  assert.equal(p.text(), 'new native editor text');
-  await p.reset({ revision: p.snapshot().revision });
-  await p.stop();
-  p = f.create({ native: true });
-  await p.start();
-  assert.equal(p.text(), DEFAULT_ENVIRONMENT);
-  assert.equal(await readFile(f.path('preferences.json'), 'utf8'), old);
-  await p.stop();
-});
-
-test('invalid native text is preserved and can be repaired without restart', async t => {
-  const f = await fixture(t),
-    p = f.create({ native: true });
-  await p.start();
-  const oversized = 'x'.repeat(8001);
-  await writeFile(f.path('ENVIRONMENT.md'), oversized);
-  assert.throws(
-    () => p.text(),
-    error => error.code === 'HOME_ENV_STORAGE'
-  );
-  assert.equal(await readFile(f.path('ENVIRONMENT.md'), 'utf8'), oversized);
-  await writeFile(f.path('ENVIRONMENT.md'), 'repaired neutral environment');
-  assert.equal(p.text(), 'repaired neutral environment');
-  await p.stop();
-});
-
-test('invalid native template at startup recovers after editing without bypassing future migration protection', async t => {
+test('live template follows creation, same-size edits, size changes and native reset', async t => {
   const f = await fixture(t);
-  await mkdir(join(f.directory, 'coo-home'));
-  await writeFile(f.path('ENVIRONMENT.md'), 'x'.repeat(8001));
-  let p = f.create({ native: true });
-  await p.start();
-  assert.equal(p.snapshot().storage.editable, false);
-  assert.throws(
-    () => p.text(),
-    error => error.code === 'HOME_ENV_STORAGE'
-  );
-  await writeFile(f.path('ENVIRONMENT.md'), 'repaired after startup');
-  assert.equal(p.snapshot().storage.editable, true);
-  assert.equal(p.text(), 'repaired after startup');
-  await p.stop();
-  const future = JSON.stringify({ version: 99, migrated: true });
-  await writeFile(f.path('preferences-native.json'), future);
-  p = f.create({ native: true });
-  await p.start();
-  await writeFile(f.path('ENVIRONMENT.md'), 'another valid native edit');
-  assert.equal(p.snapshot().storage.editable, false);
-  assert.throws(
-    () => p.text(),
-    error => error.code === 'HOME_ENV_STORAGE'
-  );
-  assert.equal(await readFile(f.path('preferences-native.json'), 'utf8'), future);
-  await p.stop();
+  const prefs = await f.open();
+  await writeFile(f.file, '\uFEFFone\r\n{{home.activity}}');
+  await utimes(f.file, 1000, 1000);
+  assert.equal(homePromptDocument(f.dataDir).path, f.file);
+  assert.equal(prefs.text({ 'home.activity': '阅读' }), 'one\n阅读');
+  assert.equal(prefs.text({ 'home.activity': '用餐' }), 'one\n用餐');
+  await writeFile(f.file, '\uFEFFtwo\r\n{{home.activity}}');
+  await utimes(f.file, 2000, 2000);
+  assert.equal(prefs.text(), 'two\n{{home.activity}}');
+  await writeFile(f.file, 'changed length');
+  await utimes(f.file, 2000, 2000);
+  assert.equal(prefs.text(), 'changed length');
+  await unlink(f.file);
+  assert.equal(prefs.text(), DEFAULT_ENVIRONMENT);
+  await prefs.stop();
+  assert.throws(() => prefs.text(), { code: 'HOME_ENV_STORAGE' });
+});
+
+test('oversized templates block use until repaired and never overwrite user edits', async t => {
+  const f = await fixture(t);
+  const oversized = 'x'.repeat(ENVIRONMENT_MAX_LENGTH + 1);
+  await writeFile(f.file, oversized);
+  const prefs = await f.open();
+  for (const invalid of [oversized, 'x'.repeat(65537), 'bad\u0000text']) {
+    await writeFile(f.file, invalid);
+    assert.equal(prefs.snapshot().storage.editable, false);
+    assert.throws(() => prefs.text(), { code: 'HOME_ENV_STORAGE' });
+    assert.equal(await readFile(f.file, 'utf8'), invalid);
+    await writeFile(f.file, 'repaired');
+    assert.equal(prefs.snapshot().storage.ok, true);
+    assert.equal(prefs.text(), 'repaired');
+  }
+});
+
+test('legacy custom text migrates once and cannot reappear after native reset', async t => {
+  const f = await fixture(t);
+  const text = 'custom legacy {{home.wallet}}';
+  await writeFile(f.legacy, JSON.stringify({ version: 1, text, revision: 3, updatedAt: 500 }));
+  const prefs = await f.open();
+  assert.equal(await readFile(f.file, 'utf8'), text);
+  assert.equal(prefs.text({ 'home.wallet': '42' }), 'custom legacy 42');
+  await prefs.stop();
+  await unlink(f.file);
+  assert.equal((await f.open()).text(), DEFAULT_ENVIRONMENT);
+  assert.ok((await readdir(f.directory)).every(name => !name.endsWith('.json')));
+});
+
+test('migration skips default text and never replaces an existing native document', async t => {
+  const f = await fixture(t);
+  await writeFile(f.legacy, JSON.stringify({ version: 1, text: DEFAULT_ENVIRONMENT }));
+  assert.equal((await f.open()).text(), DEFAULT_ENVIRONMENT);
+  await assert.rejects(readFile(f.file), { code: 'ENOENT' });
+  await writeFile(f.legacy, JSON.stringify({ version: 1, text: 'legacy' }));
+  await writeFile(f.file, 'native');
+  assert.equal((await f.open()).text(), 'native');
+  assert.equal(await readFile(f.file, 'utf8'), 'native');
+});
+
+test('a damaged legacy prompt stays intact and a native edit restores access', async t => {
+  const f = await fixture(t);
+  await writeFile(f.legacy, '{partial');
+  const prefs = await f.open();
+  assert.throws(() => prefs.text(), { code: 'HOME_ENV_STORAGE' });
+  await writeFile(f.file, 'native');
+  assert.equal(prefs.text(), 'native');
+  assert.equal(await readFile(f.legacy, 'utf8'), '{partial');
+});
+
+test('an earlier native reset stays in effect even with a leftover legacy document', async t => {
+  const f = await fixture(t);
+  const marker = join(f.directory, 'preferences-native.json');
+  await writeFile(f.legacy, JSON.stringify({ version: 1, text: 'old custom prompt' }));
+  const previous = JSON.stringify({ version: 1, migrated: true });
+  await writeFile(marker, previous);
+  assert.equal((await f.open()).text(), DEFAULT_ENVIRONMENT);
+  assert.equal(await readFile(marker, 'utf8'), previous);
+  await assert.rejects(readFile(f.file), { code: 'ENOENT' });
 });

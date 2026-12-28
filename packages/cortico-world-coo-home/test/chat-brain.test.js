@@ -53,7 +53,6 @@ function fixture({
       storage,
       chatStorage,
       brainStorage,
-      preferencesStorage: memory(),
       clock: () => now,
       modelFactory: () => ({
         run: async options => {

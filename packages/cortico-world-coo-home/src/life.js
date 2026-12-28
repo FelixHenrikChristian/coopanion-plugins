@@ -121,19 +121,21 @@ const GARDEN_NOTES = {
 const validPosition = p => Array.isArray(p) && p.length === 3 && p.every(Number.isFinite);
 const scalar = (value, fallback) => (Number.isFinite(value) ? value : fallback);
 const plain = value => value && typeof value === 'object' && !Array.isArray(value);
-const skippedRows = rows => {
-  if (!Array.isArray(rows) || rows.length > 8) throw Error('Invalid skipped garden plots.');
-  return rows.map(row => {
-    if (
-      !plain(row) ||
-      !/^plot-[1-8]$/.test(row.itemId) ||
-      !CROP_CATALOG.some(crop => crop.id === row.cropId) ||
-      !['occupied', 'already-growing', 'already-ripe', 'already-planned'].includes(row.reason)
+const knownCrop = id => CROP_CATALOG.some(crop => crop.id === id);
+function skippedRows(rows) {
+  if (!Array.isArray(rows)) return [];
+  return rows
+    .filter(
+      row =>
+        plain(row) &&
+        typeof row.itemId === 'string' &&
+        /^plot-[1-8]$/.test(row.itemId) &&
+        knownCrop(row.cropId) &&
+        ['occupied', 'already-growing', 'already-ripe', 'already-planned'].includes(row.reason)
     )
-      throw Error('Invalid skipped garden plot.');
-    return { itemId: row.itemId, cropId: row.cropId, reason: row.reason };
-  });
-};
+    .slice(0, 8)
+    .map(({ itemId, cropId, reason }) => ({ itemId, cropId, reason }));
+}
 function checkHarvestTarget(task, plot) {
   if (
     task.harvestCropId &&
@@ -143,40 +145,38 @@ function checkHarvestTarget(task, plot) {
   }
 }
 function normalizePlans(raw, stamp) {
-  if (raw === undefined) return [];
-  if (!Array.isArray(raw) || raw.length > MAX_PLANS) throw Error('Invalid household plans.');
-  const ids = new Set();
-  return raw.map(plan => {
+  if (!Array.isArray(raw)) return [];
+  const plans = new Map();
+  for (const plan of raw.slice(-MAX_PLANS)) {
     if (
       !plain(plan) ||
+      typeof plan.id !== 'string' ||
       !PLAN_ID.test(plan.id) ||
-      ids.has(plan.id) ||
-      !CROP_CATALOG.some(crop => crop.id === plan.cropId) ||
+      !knownCrop(plan.cropId) ||
       !Array.isArray(plan.taskIds) ||
-      plan.taskIds.length < 1 ||
-      plan.taskIds.length > 16 ||
-      new Set(plan.taskIds).size !== plan.taskIds.length ||
-      plan.taskIds.some(id => !TASK_ID.test(id)) ||
+      !plan.taskIds.length ||
+      plan.taskIds.length > MAX_QUEUE ||
+      plan.taskIds.some(id => typeof id !== 'string' || !TASK_ID.test(id)) ||
       !plain(plan.outcomes) ||
       !Number.isFinite(plan.createdAt)
     )
-      throw Error('Invalid garden plan.');
-    ids.add(plan.id);
+      continue;
+    const taskIds = [...new Set(plan.taskIds)];
     const outcomes = {};
-    for (const [id, outcome] of Object.entries(plan.outcomes)) {
-      if (!plan.taskIds.includes(id) || !['completed', 'cancelled', 'superseded'].includes(outcome))
-        throw Error('Invalid garden plan outcome.');
-      outcomes[id] = outcome;
+    for (const id of taskIds) {
+      if (['completed', 'cancelled', 'superseded'].includes(plan.outcomes[id]))
+        outcomes[id] = plan.outcomes[id];
     }
-    return {
+    plans.set(plan.id, {
       id: plan.id,
       cropId: plan.cropId,
-      taskIds: [...plan.taskIds],
+      taskIds,
       createdAt: stamp(plan.createdAt),
       outcomes,
       skipped: skippedRows(plan.skipped),
-    };
-  });
+    });
+  }
+  return [...plans.values()];
 }
 function planView(plan) {
   const outcomes = Object.values(plan.outcomes),
@@ -233,7 +233,7 @@ export function buildCatalog(layout) {
 
 /** Only public household state is retained; appearance and chat never enter a save. */
 export function normalizeLifeState(raw, layout, now) {
-  if (plain(raw) && Number.isInteger(raw.version) && raw.version > 8) {
+  if (plain(raw) && typeof raw.version === 'number' && raw.version > 8) {
     const error = Error('家园存档来自较新的插件版本。请恢复使用新版插件；现有进度文件已保留。');
     error.code = 'HOME_SAVE_UNSUPPORTED';
     throw error;
@@ -251,11 +251,7 @@ export function normalizeLifeState(raw, layout, now) {
           recent: [],
         }
       : raw;
-  if (
-    !validPosition(migrated.position) ||
-    !Number.isFinite(migrated.updatedAt) ||
-    !plain(migrated.needs)
-  )
+  if (!Number.isFinite(migrated.updatedAt) || !plain(migrated.needs))
     throw Error('Invalid home save.');
   if (migrated.version >= 6 && !plain(migrated.library))
     throw Error('Missing bookshelf in household save.');
@@ -271,7 +267,10 @@ export function normalizeLifeState(raw, layout, now) {
   const offset = Math.min(0, now - migrated.updatedAt),
     stamp = value => scalar(value, now) + offset;
   const plans = normalizePlans(migrated.plans, stamp);
-  if (!query.locate(migrated.position)) throw Error('Saved home position is no longer walkable.');
+  const position =
+    validPosition(migrated.position) && query.locate(migrated.position)
+      ? clone(migrated.position)
+      : (query.locate(layout.spawn)?.position ?? clone(layout.spawn));
   for (const id of itemIds) {
     const value = migrated.items?.[id];
     if (!plain(value)) continue;
@@ -285,63 +284,64 @@ export function normalizeLifeState(raw, layout, now) {
     };
   }
   function savedRoutine(value) {
-    if (value == null) return null;
-    if (!routineStep(value.key, value.index)) throw Error('Invalid saved routine step.');
+    if (!value || !routineStep(value.key, value.index)) return null;
     return { key: value.key, index: value.index };
   }
-  const task = value => {
+  function validRoute(route) {
+    if (!Array.isArray(route) || route.length < 1 || route.length > 2050) return false;
+    return route.every((point, index) => {
+      if (
+        !validPosition(point?.position) ||
+        !Number.isFinite(point.at) ||
+        !query.locate(point.position)
+      )
+        return false;
+      const previous = route[index - 1];
+      return (
+        !previous ||
+        (previous.at <= point.at && query.segmentWalkable(previous.position, point.position))
+      );
+    });
+  }
+  function task(value) {
     if (
       !plain(value) ||
       typeof value.id !== 'string' ||
-      !/^task-\d+$/.test(value.id) ||
-      !['manual', 'autonomous'].includes(value.source)
-    )
-      throw Error('Invalid saved task.');
-    if (value.itemId !== null && !itemIds.has(value.itemId))
-      throw Error('Saved task has an unknown item.');
-    if (
-      typeof value.actionId !== 'string' ||
-      value.actionId.length > 50 ||
+      !TASK_ID.test(value.id) ||
+      !['manual', 'autonomous'].includes(value.source) ||
       !validPosition(value.destination) ||
       !query.locate(value.destination)
     )
-      throw Error('Invalid saved task destination.');
-    if (
-      value.itemId === null
-        ? value.actionId !== 'walk'
-        : !catalog.find(i => i.id === value.itemId).actions.some(a => a.id === value.actionId)
-    )
-      throw Error('Invalid saved furniture action.');
+      return null;
+    if (value.route !== undefined && !validRoute(value.route)) return null;
+    const item = catalog.find(item => item.id === value.itemId);
+    const action = item?.actions.find(action => action.id === value.actionId);
+    if (value.itemId === null) {
+      if (value.actionId !== 'walk') return null;
+    } else if (!action || !supportedAction(item.id, action.canonical)) return null;
     const gardenCycle = value.gardenCycle ?? null;
     if (gardenCycle !== null && (!Number.isSafeInteger(gardenCycle) || gardenCycle < 0))
-      throw Error('Invalid garden task cycle.');
-    const sow =
-      value.itemId?.startsWith('plot-') &&
-      catalog
-        .find(item => item.id === value.itemId)
-        .actions.find(action => action.id === value.actionId)?.canonical === 'sow';
-    const cropId = sow
-      ? validateCrop(
-          value.cropId ??
-            (migrated.version < 3
-              ? layout.items.find(item => item.id === value.itemId).cropId
-              : undefined)
-        )
-      : undefined;
-    if (!sow && value.cropId !== undefined) throw Error('Unexpected crop selection in saved task.');
+      return null;
+    const sow = item?.kind === 'plot' && action.canonical === 'sow';
+    let cropId = value.cropId;
+    if (sow && cropId == null && migrated.version < 3)
+      cropId = layout.items.find(entry => entry.id === item.id).cropId;
+    if (sow ? !knownCrop(cropId) : cropId !== undefined) return null;
     let plan = {};
     if (value.planId !== undefined) {
       const owner = plans.find(plan => plan.id === value.planId);
       if (
         !owner ||
         !owner.taskIds.includes(value.id) ||
+        !['sow', 'water'].includes(action?.canonical) ||
+        (sow && owner.cropId !== cropId) ||
         !value.itemId?.startsWith('plot-') ||
         !Number.isSafeInteger(value.expectedGardenCycle) ||
         value.expectedGardenCycle < 0 ||
         value.planCropId !== owner.cropId ||
         owner.outcomes[value.id]
       )
-        throw Error('Invalid garden plan task.');
+        return null;
       plan = {
         planId: value.planId,
         planCropId: owner.cropId,
@@ -351,28 +351,29 @@ export function normalizeLifeState(raw, layout, now) {
     if (value.harvestCropId !== undefined) {
       if (
         value.planId !== undefined ||
+        !knownCrop(value.harvestCropId) ||
         value.source !== 'manual' ||
         !value.itemId?.startsWith('plot-') ||
         !['harvest', '采收'].includes(value.actionId) ||
         !Number.isSafeInteger(value.expectedGardenCycle) ||
         value.expectedGardenCycle < 1
       )
-        throw Error('Invalid harvest invitation task.');
+        return null;
       plan = {
-        harvestCropId: validateCrop(value.harvestCropId),
+        harvestCropId: value.harvestCropId,
         expectedGardenCycle: value.expectedGardenCycle,
       };
     }
     const paidSeed = sow && cropId !== 'spring-onion',
       seedItemId = paidSeed ? `seed-${cropId}` : null;
-    if (migrated.version >= 5 && (value.seedItemId ?? null) !== seedItemId)
-      throw Error('Invalid seed reservation.');
+    if (migrated.version >= 5 && (value.seedItemId ?? null) !== seedItemId) return null;
     if (value.legacySeedExempt !== undefined && (!paidSeed || value.legacySeedExempt !== true))
-      throw Error('Invalid legacy seed allowance.');
-    const commerce = value.commerce
-      ? { requestId: value.commerce.requestId, quote: normalizeQuote(value.commerce.quote) }
-      : null;
-    if (commerce) {
+      return null;
+    let commerce;
+    if (value.commerce != null) {
+      const quote = normalizeQuote(value.commerce.quote);
+      if (!quote) return null;
+      commerce = { requestId: value.commerce.requestId, quote };
       const [target, actionId] = commerceTarget(commerce.quote);
       if (
         migrated.version < 5 ||
@@ -380,33 +381,25 @@ export function normalizeLifeState(raw, layout, now) {
         value.itemId !== target ||
         value.actionId !== actionId
       )
-        throw Error('Invalid saved commerce target.');
-    } else if (COMMERCE_ACTIONS.has(value.actionId)) throw Error('Commerce action has no order.');
+        return null;
+    } else if (COMMERCE_ACTIONS.has(value.actionId)) return null;
     const reading = {};
-    if (value.bookId !== undefined) {
+    if (value.bookId !== undefined || value.chapter !== undefined) {
       const book = findBook(value.bookId);
-      if (!book || value.actionId !== 'read') throw Error('Invalid reading selection.');
+      if (!book || value.actionId !== 'read') return null;
       reading.bookId = book.id;
       if (value.chapter !== undefined) {
-        if (!Number.isInteger(value.chapter) || !book.chapters[value.chapter])
-          throw Error('Invalid reading chapter.');
+        if (!Number.isInteger(value.chapter) || !book.chapters[value.chapter]) return null;
         reading.chapter = value.chapter;
       }
     }
-    const routine = savedRoutine(value.routine);
-    const legacyDress =
-      routine?.key.endsWith('/morning') &&
-      routine.index === 1 &&
-      value.itemId === 'bedroom.wardrobe' &&
-      value.actionId === 'dress';
-    if (
-      routine &&
-      (value.source !== 'autonomous' ||
-        (!legacyDress &&
-          routineStep(routine.key, routine.index).join('/') !==
-            [value.itemId, value.actionId].join('/')))
-    )
-      throw Error('Invalid routine task.');
+    let routine = savedRoutine(value.routine);
+    if (routine) {
+      const [itemId, actionId] = routineStep(routine.key, routine.index);
+      if (value.source !== 'autonomous' || itemId !== value.itemId || actionId !== value.actionId)
+        routine = null;
+    }
+    if (value.source === 'autonomous' && value.routine && !routine) return null;
     return {
       ...reading,
       ...(routine ? { routine } : {}),
@@ -425,36 +418,17 @@ export function normalizeLifeState(raw, layout, now) {
         : {}),
       ...(commerce ? { commerce } : {}),
     };
-  };
-  let current = null;
-  if (migrated.current) {
-    const value = migrated.current;
-    current = task(value);
+  }
+  function currentTask(value) {
+    const current = task(value);
+    if (!current || !value.route) return null;
     if (
       current.itemId?.startsWith('plot-') &&
-      ['sow', 'water', 'harvest'].includes(
-        catalog
-          .find(item => item.id === current.itemId)
-          .actions.find(action => action.id === current.actionId).canonical
-      ) &&
+      ['sow', 'water', 'harvest'].includes(canonicalAction(current.actionId)) &&
       current.gardenCycle === null
     )
-      throw Error('Missing current garden task cycle.');
-    if (
-      !Array.isArray(value.route) ||
-      value.route.length < 1 ||
-      value.route.length > 2050 ||
-      value.route.some(p => !validPosition(p.position) || !Number.isFinite(p.at))
-    )
-      throw Error('Invalid saved route.');
-    for (let i = 1; i < value.route.length; i++)
-      if (value.route[i].at < value.route[i - 1].at) throw Error('Invalid route clock.');
-    for (let i = 0; i < value.route.length; i++)
-      if (
-        !query.locate(value.route[i].position) ||
-        (i && !query.segmentWalkable(value.route[i - 1].position, value.route[i].position))
-      )
-        throw Error('Saved route is no longer walkable.');
+      return null;
+    if (current.harvestCropId && current.expectedGardenCycle !== current.gardenCycle) return null;
     if (
       !Number.isFinite(value.startedAt) ||
       !Number.isFinite(value.arrivalAt) ||
@@ -464,28 +438,49 @@ export function normalizeLifeState(raw, layout, now) {
       value.endsAt - value.startedAt >
         (current.routine?.key.endsWith('/night') ? 12 : 1) * 60 * 60 * 1000
     )
-      throw Error('Invalid saved activity clock.');
+      return null;
     Object.assign(current, {
       startedAt: stamp(value.startedAt),
       arrivalAt: stamp(value.arrivalAt),
       endsAt: stamp(value.endsAt),
       route: value.route.map(point => ({ position: clone(point.position), at: stamp(point.at) })),
     });
+    return current;
   }
-  if (migrated.queue !== undefined && !Array.isArray(migrated.queue))
-    throw Error('Invalid saved queue.');
-  const queue = (migrated.queue ?? []).slice(0, MAX_QUEUE).map(task),
-    garden =
-      migrated.version < 2
-        ? createGarden(layout)
-        : normalizeGarden(migrated.garden, layout, offset, {
-            legacy: migrated.version === 2,
-            quantitiesKnown: migrated.version >= 4,
-          });
+  const current = currentTask(migrated.current);
+  const queue = Array.isArray(migrated.queue)
+    ? migrated.queue.slice(0, MAX_QUEUE).map(task).filter(Boolean)
+    : [];
+  const garden =
+    migrated.version < 2
+      ? createGarden(layout)
+      : normalizeGarden(migrated.garden, layout, offset, {
+          legacy: migrated.version === 2,
+          quantitiesKnown: migrated.version >= 4,
+        });
+  const tasks = new Map();
+  for (const entry of [current, ...queue]) {
+    if (entry && !tasks.has(entry.id)) tasks.set(entry.id, entry);
+  }
   const economy =
     migrated.version < 5
       ? createEconomy(garden)
-      : normalizeEconomy(migrated.economy, [current, ...queue], offset, garden.plots);
+      : normalizeEconomy(migrated.economy, [...tasks.values()], offset, garden.plots, dropped =>
+          tasks.delete(dropped.id)
+        );
+  // A lost plan step stops subsequent work in that plan, as live cancellation does.
+  for (const plan of plans) {
+    let cancelled = false;
+    for (const id of plan.taskIds) {
+      if (plan.outcomes[id]) continue;
+      const entry = tasks.get(id);
+      if (entry?.planId !== plan.id) cancelled = true;
+      if (cancelled) {
+        plan.outcomes[id] = 'cancelled';
+        if (entry?.planId === plan.id) tasks.delete(id);
+      }
+    }
+  }
   const library = normalizeLibrary(migrated.library);
   const postcard =
     migrated.version < 7 ? null : normalizePostcard(migrated.postcard, migrated.updatedAt, offset);
@@ -512,7 +507,7 @@ export function normalizeLifeState(raw, layout, now) {
     economy,
     routine: savedRoutine(migrated.routine),
     moments: recentMoments(migrated.moments, now),
-    position: clone(migrated.position),
+    position,
     needs: Object.fromEntries(NEEDS.map(key => [key, clamp(scalar(migrated.needs[key], 75))])),
     paused: migrated.paused === true,
     pausedAt: stamp(migrated.pausedAt),
@@ -521,64 +516,67 @@ export function normalizeLifeState(raw, layout, now) {
     nextAutoAt: stamp(migrated.nextAutoAt),
     autoIndex: Math.max(0, Math.floor(scalar(migrated.autoIndex, 0))),
     items,
-    current,
-    queue,
+    current: current && tasks.has(current.id) ? current : null,
+    queue: [...tasks.values()].filter(entry => entry !== current),
     garden,
-    receipts: (Array.isArray(migrated.receipts) ? migrated.receipts : []).slice(-128).map(value => {
-      if (
-        !plain(value) ||
-        typeof value.key !== 'string' ||
-        value.key.length > 96 ||
-        typeof value.fingerprint !== 'string' ||
-        value.fingerprint.length > 1024 ||
-        !plain(value.result) ||
-        !['accepted', 'queued', 'no-op', 'cancelled', 'paused', 'resumed', 'declined'].includes(
-          value.result.outcome
-        ) ||
-        (value.result.taskId !== undefined && !TASK_ID.test(value.result.taskId))
-      )
-        throw Error('Invalid home command receipt');
-      const result = {
-        ok: true,
-        outcome: value.result.outcome,
-        ...(value.result.taskId ? { accepted: true, taskId: value.result.taskId } : {}),
-      };
-      if (value.result.transactionId !== undefined) {
+    receipts: (Array.isArray(migrated.receipts) ? migrated.receipts : [])
+      .slice(-128)
+      .map(value => {
         if (
-          !/^trade-\d+$/.test(value.result.transactionId) ||
-          !['buy', 'sell', 'tea', 'consume', 'cook'].includes(value.result.kind) ||
-          !Number.isSafeInteger(value.result.total) ||
-          value.result.total < 0 ||
-          value.result.total > 1e9 ||
-          !['pending', 'completed', 'cancelled'].includes(value.result.transactionStatus)
+          !plain(value) ||
+          typeof value.key !== 'string' ||
+          value.key.length > 96 ||
+          typeof value.fingerprint !== 'string' ||
+          value.fingerprint.length > 1024 ||
+          !plain(value.result) ||
+          !['accepted', 'queued', 'no-op', 'cancelled', 'paused', 'resumed', 'declined'].includes(
+            value.result.outcome
+          ) ||
+          (value.result.taskId !== undefined && !TASK_ID.test(value.result.taskId))
         )
-          throw Error('Invalid commerce tool receipt.');
-        Object.assign(result, {
-          transactionId: value.result.transactionId,
-          kind: value.result.kind,
-          total: value.result.total,
-          transactionStatus: value.result.transactionStatus,
-          ...(value.result.duplicate === true ? { duplicate: true } : {}),
-        });
-      }
-      if (value.result.taskIds !== undefined) {
-        if (
-          !Array.isArray(value.result.taskIds) ||
-          value.result.taskIds.length > 16 ||
-          value.result.taskIds.some(id => !TASK_ID.test(id)) ||
-          new Set(value.result.taskIds).size !== value.result.taskIds.length ||
-          (value.result.planId !== null && !PLAN_ID.test(value.result.planId))
-        )
-          throw Error('Invalid garden plan receipt');
-        Object.assign(result, {
-          accepted: value.result.taskIds.length > 0,
-          planId: value.result.planId,
-          taskIds: [...value.result.taskIds],
-          skipped: skippedRows(value.result.skipped),
-        });
-      }
-      return { key: value.key, fingerprint: value.fingerprint, result };
-    }),
+          return null;
+        const result = {
+          ok: true,
+          outcome: value.result.outcome,
+          ...(value.result.taskId ? { accepted: true, taskId: value.result.taskId } : {}),
+        };
+        if (value.result.transactionId !== undefined) {
+          if (
+            !/^trade-\d+$/.test(value.result.transactionId) ||
+            !['buy', 'sell', 'tea', 'consume', 'cook'].includes(value.result.kind) ||
+            !Number.isSafeInteger(value.result.total) ||
+            value.result.total < 0 ||
+            value.result.total > 1e9 ||
+            !['pending', 'completed', 'cancelled'].includes(value.result.transactionStatus)
+          )
+            return null;
+          Object.assign(result, {
+            transactionId: value.result.transactionId,
+            kind: value.result.kind,
+            total: value.result.total,
+            transactionStatus: value.result.transactionStatus,
+            ...(value.result.duplicate === true ? { duplicate: true } : {}),
+          });
+        }
+        if (value.result.taskIds !== undefined) {
+          if (
+            !Array.isArray(value.result.taskIds) ||
+            value.result.taskIds.length > 16 ||
+            value.result.taskIds.some(id => !TASK_ID.test(id)) ||
+            new Set(value.result.taskIds).size !== value.result.taskIds.length ||
+            (value.result.planId !== null && !PLAN_ID.test(value.result.planId))
+          )
+            return null;
+          Object.assign(result, {
+            accepted: value.result.taskIds.length > 0,
+            planId: value.result.planId,
+            taskIds: [...value.result.taskIds],
+            skipped: skippedRows(value.result.skipped),
+          });
+        }
+        return { key: value.key, fingerprint: value.fingerprint, result };
+      })
+      .filter(Boolean),
     recent: (Array.isArray(migrated.recent) ? migrated.recent : [])
       .filter(
         v =>
@@ -617,40 +615,43 @@ export class HomeLife {
     this.panelCatalog = playableCatalog(full, true);
     this.itemMap = new Map(full.map(item => [item.id, item]));
     const now = clock();
-    this.state = state
-      ? normalizeLifeState(state, layout, now)
-      : {
-          version: 8,
-          journal: createJournal(),
-          decor: normalizeDecor(),
-          atmosphere: atmosphereOptions(),
-          postcard: null,
-          library: normalizeLibrary(),
-          layoutVersion: layout.layoutVersion ?? 1,
-          revision: 0,
-          counter: 0,
-          updatedAt: now,
-          position: clone(layout.spawn),
-          needs: { energy: 80, hunger: 75, hygiene: 85, comfort: 75 },
-          paused: false,
-          pausedAt: now,
-          autonomy: true,
-          manualUntil: 0,
-          nextAutoAt: now + 15_000,
-          autoIndex: 0,
-          items: {},
-          moments: [],
-          routine: null,
-          current: null,
-          queue: [],
-          recent: [],
-          receipts: [],
-          plans: [],
-          garden: createGarden(layout),
-        };
-    if (!state) this.state.economy = createEconomy(this.state.garden);
-    const grounded = this.navigation.ground(this.state.position);
-    if (!grounded) throw Error('Saved home position is no longer walkable.');
+    this.state =
+      state !== null
+        ? normalizeLifeState(state, layout, now)
+        : {
+            version: 8,
+            journal: createJournal(),
+            decor: normalizeDecor(),
+            atmosphere: atmosphereOptions(),
+            postcard: null,
+            library: normalizeLibrary(),
+            layoutVersion: layout.layoutVersion ?? 1,
+            revision: 0,
+            counter: 0,
+            updatedAt: now,
+            position: clone(layout.spawn),
+            needs: { energy: 80, hunger: 75, hygiene: 85, comfort: 75 },
+            paused: false,
+            pausedAt: now,
+            autonomy: true,
+            manualUntil: 0,
+            nextAutoAt: now + 15_000,
+            autoIndex: 0,
+            items: {},
+            moments: [],
+            routine: null,
+            current: null,
+            queue: [],
+            recent: [],
+            receipts: [],
+            plans: [],
+            garden: createGarden(layout),
+          };
+    if (state === null) this.state.economy = createEconomy(this.state.garden);
+    const grounded =
+      this.navigation.ground(this.state.position) ??
+      this.navigation.ground(layout.spawn) ??
+      clone(layout.spawn);
     this.state.position = grounded;
     this.navigation.prepare(grounded);
     for (const id of Object.keys(layout.defaultFurnitureState ?? {})) this.itemState(id);

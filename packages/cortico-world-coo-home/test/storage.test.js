@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname, resolve, basename } from 'node:path';
 import { HomeStore } from '../src/storage.js';
 import { CooHomeWorld } from '../src/index.js';
-import { normalizeLifeState } from '../src/life.js';
+import { HomeLife, normalizeLifeState } from '../src/life.js';
 const layout = JSON.parse(
   await readFile(new URL('../data/home-layout.json', import.meta.url), 'utf8')
 );
@@ -47,6 +47,24 @@ test('corrupt primary recovers from the previous good backup', async t => {
   assert.equal(f.store.recovery, 'backup');
   await f.store.save({ version: 1, counter: 3 });
   assert.deepEqual(await f.store.load(validate), { version: 1, counter: 3 });
+  assert.equal(JSON.parse(await readFile(f.path('state.backup.json'), 'utf8')).counter, 1);
+});
+
+test('recoverable gameplay drift keeps the latest primary instead of rolling back progress', async t => {
+  const f = await fixture(t);
+  const now = 1_000_000;
+  const life = new HomeLife({ layout, clock: () => now });
+  await f.store.save(life.export());
+  const latest = life.export();
+  latest.economy.balance += 23;
+  latest.position = [999, 0, 999];
+  latest.queue = [null];
+  await f.store.save(latest);
+  const state = await f.store.load(raw => normalizeLifeState(raw, layout, now));
+  assert.equal(f.store.recovery, 'normal');
+  assert.equal(state.economy.balance, latest.economy.balance);
+  assert.deepEqual(state.position, layout.spawn);
+  assert.deepEqual(state.queue, []);
 });
 
 test('a fully written pending save can recover an interrupted initial rename', async t => {

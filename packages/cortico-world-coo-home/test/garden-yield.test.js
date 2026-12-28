@@ -14,7 +14,7 @@ const layout = JSON.parse(
   readFileSync(new URL('../data/home-layout.json', import.meta.url), 'utf8')
 );
 
-test('each crop yields its stated fixed quantity only after harvesting; changing crops retains separate totals', () => {
+test('each crop yields its stated quantity only after harvesting and tracks totals per crop', () => {
   const garden = createGarden(layout);
   let now = 1000;
   for (const crop of CROP_CATALOG) {
@@ -33,12 +33,12 @@ test('each crop yields its stated fixed quantity only after harvesting; changing
     assert.equal(plot.cropId, null);
     assert.throws(() => applyGardenAction(garden, plot.id, 'harvest', now, plot.cycle));
   }
-  assert.equal(garden.plots[0].harvests, 8);
-  assert.equal(Object.keys(garden.plots[0].harvestedByCrop).length, 8);
+  assert.equal(garden.plots[0].harvests, CROP_CATALOG.length);
+  assert.equal(Object.keys(garden.plots[0].harvestedByCrop).length, CROP_CATALOG.length);
   assert.deepEqual(normalizeGarden(garden, layout), garden);
 });
 
-test('old saves keep harvest counts without inventing historical produce; malformed new quantities reject', () => {
+test('migration preserves harvest counts and filters invalid quantities without inventing produce', () => {
   const old = createGarden(layout);
   for (const p of old.plots) delete p.harvestedByCrop;
   old.plots[0].cycle = 3;
@@ -46,8 +46,8 @@ test('old saves keep harvest counts without inventing historical produce; malfor
   const upgraded = normalizeGarden(old, layout, 0, { quantitiesKnown: false });
   assert.equal(upgraded.plots[0].harvests, 3);
   assert.deepEqual(upgraded.plots[0].harvestedByCrop, {});
-  upgraded.plots[0].harvestedByCrop = { carrot: 13 };
-  assert.throws(() => normalizeGarden(upgraded, layout));
+  upgraded.plots[0].harvestedByCrop = { carrot: 13, tomato: -1, cabbage: 0.5, retired: 8 };
+  assert.deepEqual(normalizeGarden(upgraded, layout).plots[0].harvestedByCrop, { carrot: 13 });
 });
 
 test('plot details show actual growth, yield, pause and waiting-for-water semantics', () => {
@@ -59,7 +59,9 @@ test('plot details show actual growth, yield, pause and waiting-for-water semant
   assert.ok(detail.fields.some(([k, v]) => k === '距离成熟' && v === '首次浇水后计时'));
   applyGardenAction(garden, p.id, 'water', 2000, 1);
   detail = plotInformation(gardenSnapshot(garden, 602000).plots[0], 602000);
-  assert.ok(detail.fields.some(([k, v]) => k === '预计收获' && v === '12 束 小葱'));
+  const crop = CROP_CATALOG.find(crop => crop.id === p.cropId);
+  const expected = [crop.yieldCount, crop.yieldUnit, crop.label].join(' ');
+  assert.ok(detail.fields.some(([k, v]) => k === '预计收获' && v === expected));
   assert.ok(detail.fields.some(([k, v]) => k === '已生长' && v === '10 分钟'));
   detail = plotInformation(gardenSnapshot(garden, 602000).plots[0], 602000 + 3600000, true);
   assert.ok(detail.fields.some(([k, v]) => k === '已生长' && v === '10 分钟'));

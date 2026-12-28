@@ -56,7 +56,6 @@ export function normalizeLibrary(value) {
   if (
     !value ||
     typeof value !== 'object' ||
-    (value.selected !== null && !findBook(value.selected)) ||
     !value.marks ||
     typeof value.marks !== 'object' ||
     Array.isArray(value.marks)
@@ -65,18 +64,11 @@ export function normalizeLibrary(value) {
   const marks = {};
   for (const [id, mark] of Object.entries(value.marks)) {
     const book = findBook(id);
-    if (
-      !book ||
-      !Number.isInteger(mark?.count) ||
-      mark.count < 0 ||
-      mark.count > book.chapters.length ||
-      typeof mark.finished !== 'boolean' ||
-      (mark.count === book.chapters.length && !mark.finished)
-    )
-      throw Error('Invalid bookmark.');
-    marks[id] = { count: mark.count, finished: mark.finished };
+    if (!book || !Number.isInteger(mark?.count) || mark.count < 0) continue;
+    const count = Math.min(mark.count, book.chapters.length);
+    marks[id] = { count, finished: mark.finished === true || count === book.chapters.length };
   }
-  return { selected: value.selected, marks };
+  return { selected: findBook(value.selected)?.id ?? null, marks };
 }
 export function nextChapter(library, requested) {
   const unread = book => (library.marks[book.id]?.count ?? 0) < book.chapters.length;

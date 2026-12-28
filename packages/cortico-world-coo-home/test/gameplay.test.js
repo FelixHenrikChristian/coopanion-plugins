@@ -191,7 +191,13 @@ test('server prices and pending orders protect the wallet, including on a paused
   assert.deepEqual(next.life.state.decor.equipped, {});
   next.life.setDecor({ ...args, purchase: false });
   assert.equal(next.life.snapshot().wallet.available, 24);
-  assert.throws(() => normalizeDecor({ owned: {}, equipped: { 'living.rug': 'pine' } }));
+  assert.deepEqual(
+    normalizeDecor({
+      owned: { 'living.rug': ['pine', 'retired', 'pine'], removed: ['old'] },
+      equipped: { 'living.rug': 'pine', 'bedroom.bed': 'indigo', removed: 'old' },
+    }),
+    { owned: { 'living.rug': ['pine'] }, equipped: { 'living.rug': 'pine' } }
+  );
 });
 
 test('existing living room rugs remain owned when the tatami is uncovered and saved', () => {
@@ -327,15 +333,14 @@ test('first harvest, higher skill effects and a v7 upgrade preserve real work an
   copied.act('study.desk', 'read');
   copied.done();
   assert.ok(copied.life.state.needs.comfort > 28);
-  for (const corrupt of [
-    { pinned: 'snowy-tree' },
-    { recent: ['made-up'] },
-    { found: { unknown: { count: 1, at: null } } },
-  ]) {
-    const invalid = copied.life.export();
-    Object.assign(invalid.journal, corrupt);
-    assert.throws(() => normalizeLifeState(invalid, layout, copied.now()));
-  }
+  const older = copied.life.export();
+  older.journal.pinned = 'retired';
+  older.journal.recent.unshift('made-up');
+  older.journal.found.retired = { count: 1, at: null };
+  const healed = normalizeLifeState(older, layout, copied.now()).journal;
+  assert.equal(healed.pinned, null);
+  assert.deepEqual(healed.found, journal.found);
+  assert.deepEqual(healed.recent, journal.recent);
 });
 
 test('recent manual pursuits can influence idle choices without overriding needs or spending money', () => {

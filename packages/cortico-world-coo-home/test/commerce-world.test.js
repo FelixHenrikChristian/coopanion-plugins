@@ -35,7 +35,6 @@ function fixture() {
       storage,
       chatStorage: memory(),
       brainStorage: memory(),
-      preferencesStorage: memory(),
       bridgeFactory: () => ({
         start: async () => {},
         stop: async () => {},

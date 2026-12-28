@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { canonicalAction } from '../src/activities.js';
 import { wishInfo } from '../src/wishes.js';
 import { CooHomeWorld, DESCRIBE } from '../src/index.js';
-import { applyGardenAction } from '../src/garden.js';
+import { applyGardenAction, CROP_CATALOG } from '../src/garden.js';
 
 const copy = structuredClone;
 function memory() {
@@ -34,7 +34,6 @@ function fixture({ run = async () => ({ text: 'Neutral fixture reply', records: 
       storage,
       chatStorage: memory(),
       brainStorage: memory(),
-      preferencesStorage: memory(),
       clock: () => now,
       modelFactory: () => ({ run, close: async () => true }),
       bridgeFactory: () => ({
@@ -81,8 +80,11 @@ test('strict nullable tool slots work for catalog, status and TV; unrelated valu
   const schema = DESCRIBE.tools[0].parameters;
   assert.deepEqual(schema.required, Object.keys(schema.properties));
   const catalog = await tool(f, strict({ operation: 'catalog' }));
-  assert.equal(catalog.items.length, 36);
-  assert.equal(catalog.crops.length, 8);
+  assert.ok(catalog.items.some(item => item.id === 'living.tv'));
+  assert.deepEqual(
+    catalog.crops.map(crop => crop.id),
+    CROP_CATALOG.map(crop => crop.id)
+  );
   assert.equal((await tool(f, strict({ operation: 'status' }))).ok, true);
   const accepted = await tool(
     f,

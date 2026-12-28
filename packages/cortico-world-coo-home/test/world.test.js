@@ -70,7 +70,6 @@ function fixture() {
       storage,
       chatStorage: memory(),
       brainStorage: memory(),
-      preferencesStorage: memory(),
       bridgeFactory: options => {
         const bridge = new Bridge(options);
         bridges.push(bridge);

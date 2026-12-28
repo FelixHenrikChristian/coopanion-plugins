@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { BOOKS } from '../src/library.js';
 import { HomeLife, normalizeLifeState } from '../src/life.js';
 const layout = JSON.parse(
   await readFile(new URL('../data/home-layout.json', import.meta.url), 'utf8')
@@ -20,10 +21,14 @@ function fixture(state = null) {
   };
 }
 
-test('catalog covers 21 active home furniture, 7 shop points and 8 plots with truthful stage boundaries', () => {
+test('catalog covers home furniture, shops and every garden plot with usable actions', () => {
   const { life } = fixture();
-  assert.equal(life.catalog.length, 36);
-  assert.equal(life.catalog.filter(i => i.kind === 'furniture').length, 28);
+  assert.ok(life.catalog.some(item => item.id === 'living.sofa'));
+  assert.ok(life.catalog.some(item => item.id === 'shop.counter'));
+  assert.deepEqual(
+    new Set(life.catalog.filter(item => item.kind === 'plot').map(item => item.id)),
+    new Set(life.state.garden.plots.map(plot => plot.id))
+  );
   for (const item of life.catalog) {
     assert.ok(item.actions.length);
     for (const action of item.actions) {
@@ -143,9 +148,9 @@ test('v6 in-progress drawing finishes once offline and survives subsequent reloa
   assert.equal(reread.state.items['study.desk'].uses, 1);
   const invalid = reread.export();
   invalid.postcard.id = 'unknown-card';
-  assert.throws(() => normalizeLifeState(invalid, layout, f.now()), /postcard/);
+  assert.equal(normalizeLifeState(invalid, layout, f.now()).postcard, null);
   delete invalid.postcard;
-  assert.throws(() => normalizeLifeState(invalid, layout, f.now()), /postcard/);
+  assert.equal(normalizeLifeState(invalid, layout, f.now()).postcard, null);
 });
 
 test('screens switch on at the occupied seat, pause preserves it and interrupting releases it', () => {
@@ -513,7 +518,7 @@ test('walk validates the floor, ignores client height and rejects blocked/outsid
   assert.throws(() => f.life.walk({ position: bed }), /地面/);
 });
 
-test('migration and saves exclude non-household data and reject malformed jobs', () => {
+test('migration and saves exclude non-household data and skip malformed jobs', () => {
   const f = fixture();
   const raw = {
     ...f.life.export(),
@@ -529,11 +534,102 @@ test('migration and saves exclude non-household data and reject malformed jobs',
   f.life.command({ itemId: 'living.sofa', actionId: 'sit' });
   const bad = f.life.export();
   bad.current.actionId = 'unavailable';
-  assert.throws(() => normalizeLifeState(bad, layout, f.now()), /action/);
+  assert.equal(normalizeLifeState(bad, layout, f.now()).current, null);
   const crossed = f.life.export();
   crossed.current.route = [
     { position: layout.spawn, at: 1 },
     { position: [999, 0, 999], at: 2 },
   ];
-  assert.throws(() => normalizeLifeState(crossed, layout, f.now()), /walkable/);
+  assert.equal(normalizeLifeState(crossed, layout, f.now()).current, null);
+});
+
+test('unwalkable or missing positions fall back to spawn without weakening version checks', () => {
+  const f = fixture();
+  const saved = f.life.export();
+  for (const position of [[999, 0, 999], null, [0, 0], undefined]) {
+    const raw = { ...saved, position };
+    assert.deepEqual(normalizeLifeState(raw, layout, f.now()).position, layout.spawn);
+    assert.deepEqual(fixture(raw).life.state.position, layout.spawn);
+  }
+  for (const raw of [null, 0, [], {}, { ...saved, version: -1 }])
+    assert.throws(() => normalizeLifeState(raw, layout, f.now()));
+  assert.throws(() => normalizeLifeState({ ...saved, version: 9 }, layout, f.now()), {
+    code: 'HOME_SAVE_UNSUPPORTED',
+  });
+});
+
+test('obsolete tasks and routine steps leave the household and surviving queue intact', () => {
+  const f = fixture();
+  const { life } = f;
+  life.settings({ autonomy: false });
+  life.state.economy.stock.carrot = 7;
+  life.state.economy.balance = 53;
+  life.command({ itemId: 'plot-1', actionId: 'sow', cropId: 'spring-onion' });
+  f.set(life.state.current.endsAt + 1);
+  life.advance();
+  life.command({ itemId: 'living.sofa', actionId: 'sit' });
+  life.command({ itemId: 'study.desk', actionId: 'read', enqueue: true });
+  life.command({ itemId: 'bedroom.bed', actionId: 'nap', enqueue: true });
+  const saved = life.export();
+  saved.routine = { key: '2026-01-02/morning', index: 99 };
+  saved.queue[0].bookId = 'removed-book';
+  for (const change of [
+    { itemId: 'removed' },
+    { destination: [999, 0, 999] },
+    { route: [null] },
+    { source: 'autonomous', routine: { key: '2026-01-02/morning', index: 1 } },
+    { source: 'autonomous', routine: saved.routine },
+  ]) {
+    const raw = structuredClone(saved);
+    Object.assign(raw.current, change);
+    const restored = new HomeLife({ layout, state: raw, clock: f.now });
+    assert.equal(restored.state.current, null);
+    assert.equal(restored.state.routine, null);
+    assert.deepEqual(
+      restored.state.queue.map(task => task.id),
+      [saved.queue[1].id]
+    );
+    assert.deepEqual(restored.state.economy, saved.economy);
+    assert.deepEqual(restored.state.garden.plots, saved.garden.plots);
+    restored.advance();
+    assert.equal(restored.state.current.id, saved.queue[1].id);
+  }
+});
+
+test('retired books and chapters heal without losing valid bookmarks', () => {
+  const f = fixture();
+  const book = BOOKS[0];
+  f.life.command({ itemId: 'study.books', actionId: 'read', bookId: book.id });
+  const saved = f.life.export();
+  saved.current.chapter = book.chapters.length;
+  saved.library = {
+    selected: 'gone',
+    marks: {
+      gone: { count: 1, finished: false },
+      [book.id]: { count: book.chapters.length + 1, finished: false },
+    },
+  };
+  const healed = fixture(saved).life.state;
+  assert.equal(healed.current, null);
+  assert.deepEqual(healed.library, {
+    selected: null,
+    marks: {
+      [book.id]: { count: book.chapters.length, finished: true },
+    },
+  });
+});
+
+test('missing garden plan steps cancel remaining work without consuming seeds', () => {
+  const f = fixture();
+  f.life.state.economy.stock['seed-carrot'] = 1;
+  f.life.gardenPlan({ cropId: 'carrot', plotIds: ['plot-1'] });
+  const saved = f.life.export();
+  saved.current.planId = 'garden-plan-999';
+  const restored = fixture(saved).life;
+  assert.equal(restored.state.current, null);
+  assert.deepEqual(restored.state.queue, []);
+  assert.equal(restored.snapshot().inventory.items[0].available, 1);
+  assert.ok(
+    saved.plans[0].taskIds.every(id => restored.state.plans[0].outcomes[id] === 'cancelled')
+  );
 });

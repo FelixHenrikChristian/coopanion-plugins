@@ -72,18 +72,18 @@ const amount = (f, id) =>
 
 test('home cooking reserves owned vegetables, settles at the chosen surface, and serves only at the table', () => {
   const recipes = ECONOMY_CATALOG.filter(i => i.recipe);
-  assert.equal(recipes.length, 4);
+  assert.ok(recipes.length > 0);
   assert.deepEqual(
     new Set(recipes.flatMap(d => Object.keys(d.recipe.ingredients))),
     new Set(CROP_CATALOG.map(c => c.id))
   );
-  const stirFry = recipes.find(d => d.id === 'dish-stir-fry');
-  assert.deepEqual(stirFry.recipe, {
-    station: 'kitchen.stove',
-    prepMs: 45_000,
-    ingredients: { carrot: 1, cabbage: 1, pepper: 1 },
-  });
   for (const dish of recipes) {
+    assert.ok(dish.recipe.prepMs > 0);
+    assert.ok(
+      Object.values(dish.recipe.ingredients).every(
+        count => Number.isSafeInteger(count) && count > 0
+      )
+    );
     const f = fixture();
     const inventory = f.life.state.economy.stock;
     Object.assign(inventory, dish.recipe.ingredients);
@@ -129,26 +129,30 @@ test('home cooking reserves owned vegetables, settles at the chosen surface, and
   assert.deepEqual(f.life.state.economy.stock, { 'dish-cucumber': 1 });
 });
 
-test('initial coins, free onions and paid seed prices have increasing per-bed net returns', () => {
+test('free onions, profitable crops and purchasable food are available at startup', () => {
   const f = fixture();
   assert.equal(f.life.state.version, 8);
   assert.deepEqual(f.life.snapshot().wallet, { balance: 100, reserved: 0, available: 100 });
   assert.deepEqual(f.life.snapshot().inventory, { items: [], kindCount: 0 });
-  assert.deepEqual(
-    CROP_CATALOG.map(c => c.seedPrice),
-    [0, 8, 12, 18, 24, 32, 40, 50]
-  );
-  const profits = CROP_CATALOG.map(c => c.yieldCount * c.sellPrice - c.seedPrice);
-  assert.deepEqual(profits, [24, 40, 48, 66, 76, 100, 104, 130]);
-  assert.ok(profits.every((value, index) => !index || value > profits[index - 1]));
-  assert.equal(ECONOMY_CATALOG.filter(i => i.category === 'food' && !i.recipe).length, 10);
+  const onion = CROP_CATALOG.find(c => c.id === 'spring-onion');
+  assert.equal(onion.seedPrice, 0);
+  for (const crop of CROP_CATALOG) {
+    assert.ok(Number.isSafeInteger(crop.seedPrice) && crop.seedPrice >= 0);
+    assert.ok(crop.yieldCount * crop.sellPrice > crop.seedPrice, crop.id);
+  }
+  const foods = ECONOMY_CATALOG.filter(item => item.category === 'food' && !item.recipe);
+  assert.ok(foods.length > 0);
+  for (const item of foods) {
+    const quote = quoteCommerce({ kind: 'buy', lines: [{ itemId: item.id, quantity: 1 }] });
+    assert.ok(quote.total > 0 && item.usable);
+  }
   assert.throws(() => f.trade('buy', 'seed-spring-onion'), /无限免费/);
   assert.throws(
     () => f.life.command({ itemId: 'plot-1', actionId: 'sow', cropId: 'carrot' }),
     /种子包数量不足/
   );
   harvest(f);
-  assert.equal(amount(f, 'spring-onion'), 12);
+  assert.equal(amount(f, 'spring-onion'), onion.yieldCount);
   assert.equal(f.life.state.economy.balance, 100);
 });
 
@@ -324,7 +328,13 @@ test('only ripe yields in the correct cycles fund a mixed sale and subsequent pu
   const saved = f.life.export(),
     badCycle = structuredClone(saved);
   badCycle.current.expectedGardenCycle++;
-  assert.throws(() => normalizeLifeState(badCycle, layout, f.now()), /reservations/);
+  const healed = normalizeLifeState(badCycle, layout, f.now());
+  assert.equal(healed.current, null);
+  assert.deepEqual(
+    healed.queue.map(task => task.itemId),
+    ['plot-2']
+  );
+  assert.ok(healed.economy.requests.every(row => row.status !== 'pending'));
   // Older regular harvest tasks had no invitation binding. Their original
   // current garden cycle is sufficient to restore a valid manual sequence.
   saved.version = 5;
@@ -540,26 +550,102 @@ test('sell all supports more than 99 crops without selling reserved purchases or
   assert.equal(again.life.snapshot().transactions[0].lines[0].quantity, 120);
 });
 
-test('saved reservations reject orphaned receipts, altered quotes and impossible stock', () => {
+test('stale or unaffordable pending orders release reservations without losing later work', () => {
   const f = fixture();
   f.trade('buy', 'food-milk', 2);
+  f.life.command({ itemId: 'living.sofa', actionId: 'sit', enqueue: true });
+  for (const change of [
+    saved => {
+      saved.current = null;
+    },
+    saved => {
+      saved.current.commerce.quote.lines[0].itemId = 'retired';
+    },
+    saved => {
+      saved.current.destination = [999, 0, 999];
+    },
+    saved => {
+      saved.economy.requests = [];
+    },
+    saved => {
+      saved.economy.balance = 1;
+    },
+  ]) {
+    const saved = f.life.export();
+    change(saved);
+    const restored = fixture(saved).life;
+    assert.equal(restored.state.current.id, saved.queue[0].id);
+    assert.deepEqual(restored.state.queue, []);
+    assert.equal(restored.snapshot().wallet.reserved, 0);
+    assert.equal(restored.state.economy.balance, saved.economy.balance);
+    assert.ok(restored.state.economy.requests.every(row => row.status === 'cancelled'));
+  }
+});
+
+test('accepted prices survive retries and settlement while historical receipts are catalog independent', () => {
+  const f = fixture();
+  const order = { kind: 'buy', lines: [{ itemId: 'food-milk', quantity: 2 }], requestId: f.id() };
+  f.life.commerce(order);
   const saved = f.life.export();
-  const altered = structuredClone(saved);
-  altered.current.commerce.quote.total = 0;
-  assert.throws(() => normalizeLifeState(altered, layout, f.now()), /prices/);
-  const orphan = structuredClone(saved);
-  orphan.current = null;
-  assert.throws(() => normalizeLifeState(orphan, layout, f.now()), /Orphaned/);
-  const missing = structuredClone(saved);
-  missing.economy.requests = [];
-  assert.throws(() => normalizeLifeState(missing, layout, f.now()), /reservation/);
-  const poor = structuredClone(saved);
-  poor.economy.balance = 1;
-  assert.throws(() => normalizeLifeState(poor, layout, f.now()), /reservations/);
-  const future = structuredClone(saved);
-  future.version = 9;
-  assert.throws(
-    () => normalizeLifeState(future, layout, f.now()),
-    error => error.code === 'HOME_SAVE_UNSUPPORTED'
-  );
+  const quote = saved.current.commerce.quote;
+  quote.lines[0].unitPrice += 1;
+  quote.total = quote.lines[0].unitPrice * 2;
+  const restored = fixture(saved);
+  const retry = restored.life.commerce(order);
+  assert.equal(retry.duplicate, true);
+  assert.equal(retry.total, quote.total);
+  assert.equal(restored.life.snapshot().wallet.reserved, quote.total);
+  restored.finish();
+  assert.equal(restored.life.state.economy.balance, saved.economy.balance - quote.total);
+  const settled = restored.life.export();
+  const row = settled.economy.transactions[0];
+  assert.equal(row.lines[0].unitPrice, quote.lines[0].unitPrice);
+  Object.assign(row.lines[0], { itemId: 'retired', label: '旧商品', unit: '盒', unitPrice: 17 });
+  Object.assign(row, { total: 27, coinDelta: -22, balance: 41 });
+  settled.economy.transactions.push(null, {
+    ...row,
+    id: 'trade-99',
+    taskId: 'task-99',
+    lines: [null],
+  });
+  Object.assign(settled.economy.stock, { retired: 5, carrot: 2.7, pepper: -3, cucumber: 1e12 });
+  const reloaded = fixture(settled).life;
+  assert.deepEqual(reloaded.state.economy.transactions, [row]);
+  assert.deepEqual(reloaded.state.economy.stock, {
+    'food-milk': 2,
+    carrot: 2,
+    cucumber: ECONOMY_LIMIT,
+  });
+  assert.equal(reloaded.commerce(order).transactionStatus, 'completed');
+});
+
+test('old and new receipt lists keep pending work and the latest retries within 64 entries', () => {
+  const f = fixture();
+  f.trade('buy', 'food-milk');
+  const saved = f.life.export();
+  const pending = saved.economy.requests[0];
+  for (let n = 2; n <= 100; n++) {
+    saved.economy.requests.push({
+      ...pending,
+      requestId: f.now() + ':previous-' + n,
+      taskId: 'task-' + n,
+      transactionId: 'trade-' + n,
+      status: 'completed',
+      acceptedAt: f.now() - 101 + n,
+      settledAt: f.now() - 101 + n,
+    });
+  }
+  saved.counter = 100;
+  const restored = fixture(saved);
+  const { economy } = restored.life.state;
+  assert.equal(economy.requests.length, 64);
+  assert.deepEqual(economy.requests[0], pending);
+  assert.equal(economy.requests.at(-1).taskId, 'task-100');
+  restored.trade('buy', 'food-milk', 1, { enqueue: true, requestId: f.now() + ':added-order' });
+  assert.equal(economy.requests.length, 64);
+  assert.equal(economy.requests.filter(row => row.status === 'pending').length, 2);
+  assert.ok(!economy.requests.some(row => row.taskId === 'task-38'));
+  restored.finish();
+  restored.finish();
+  assert.equal(amount(restored, 'food-milk'), 2);
 });

@@ -258,7 +258,6 @@ export class CooHomeWorld {
       storage = null,
       chatStorage = null,
       brainStorage = null,
-      preferencesStorage = null,
       modelFactory = options => new HomeModel(options),
     } = {}
   ) {
@@ -270,10 +269,8 @@ export class CooHomeWorld {
     this.storage = storage;
     this.chatStorage = chatStorage;
     this.brainStorage = brainStorage;
-    this.preferencesStorage = preferencesStorage;
     this.modelFactory = modelFactory;
     this.clients = new Set();
-    this.clientPanels = new Map();
     this.presence = new Map();
     this.started = false;
     this.tail = Promise.resolve();
@@ -334,13 +331,7 @@ export class CooHomeWorld {
       this.life.advance(this.clock(), { offline: true });
       await this.persist();
       this.model = this.modelFactory({ ctx: this.ctx, host, clock: this.clock });
-      this.preferences = new HomePreferences({
-        dataDir: this.ctx.dataDir,
-        store: this.preferencesStorage,
-        clock: this.clock,
-        onChange: () =>
-          this.send({ phase: 'environment', environment: this.preferences.snapshot() }),
-      });
+      this.preferences = new HomePreferences({ dataDir: this.ctx.dataDir });
       await this.preferences.start();
       this.chat = new HomeChat({
         dataDir: this.ctx.dataDir,
@@ -455,7 +446,6 @@ export class CooHomeWorld {
           } catch {}
         }
         this.clients.clear();
-        this.clientPanels.clear();
         this.presence.clear();
       }
     });
@@ -525,39 +515,17 @@ export class CooHomeWorld {
       brain: this.brain?.snapshot() ?? null,
     };
   }
-  panelValue(panel, value) {
-    const keys =
-      panel === 'settings'
-        ? ['life', 'brain']
-        : panel === 'environment'
-          ? ['environment']
-          : ['appearance', 'life', 'chat', 'brain'];
-    const result = { phase: value.phase };
-    for (const key of keys) if (value[key] !== undefined) result[key] = value[key];
-    return Object.keys(result).length > 1 ? result : null;
-  }
-  panelStatus(panel) {
-    return panel === 'environment'
-      ? { phase: 'environment', environment: this.preferences?.snapshot() ?? null }
-      : panel === 'settings'
-        ? { phase: 'settings', life: this.lifeStatus(), brain: this.brain?.snapshot() ?? null }
-        : this.status();
-  }
   send(value) {
     for (const socket of this.clients) {
       if (!socket.open) {
         this.clients.delete(socket);
-        this.clientPanels.delete(socket);
         this.presence.delete(socket);
         continue;
       }
-      const scoped = this.panelValue(this.clientPanels.get(socket) ?? 'home', value);
-      if (!scoped) continue;
       try {
-        socket.send(JSON.stringify(scoped));
+        socket.send(JSON.stringify(value));
       } catch {
         this.clients.delete(socket);
-        this.clientPanels.delete(socket);
         this.presence.delete(socket);
         try {
           socket.close('Home stream unavailable.');
@@ -1272,48 +1240,42 @@ export class CooHomeWorld {
   }
   webUi(language = 'zh') {
     const zh = language !== 'en';
-    const methods = {
-        home: [
-          'status',
-          'catalog',
-          'setDecor',
-          'framePostcard',
-          'setAtmosphere',
-          'command',
-          'commerce',
-          'harvestBatch',
-          'walk',
-          'settings',
-          'cancel',
-          'pause',
-          'resume',
-          'speechUnits',
-          'speechBank',
-          'soundAsset',
-          'chatSend',
-          'chatCancel',
-          'chatHistory',
-          'chatClear',
-          'todayJournal',
-          'brainSettings',
-        ],
-      },
-      prompt = homePromptDocument(this.ctx.dataDir, language);
+    const methods = [
+      'status',
+      'catalog',
+      'setDecor',
+      'framePostcard',
+      'setAtmosphere',
+      'command',
+      'commerce',
+      'harvestBatch',
+      'walk',
+      'settings',
+      'cancel',
+      'pause',
+      'resume',
+      'speechUnits',
+      'speechBank',
+      'soundAsset',
+      'chatSend',
+      'chatCancel',
+      'chatHistory',
+      'chatClear',
+      'todayJournal',
+      'brainSettings',
+    ];
+    const prompt = homePromptDocument(this.ctx.dataDir, language);
     return {
       label: zh ? 'coo家园' : 'Coo Home',
       panels: [{ id: 'home', title: zh ? '家园' : 'Home' }],
       config: homeConfigGroups(language),
       promptDocs: prompt ? [prompt] : [],
       invoke: async (panel, method, args = []) => {
-        if (
-          !Object.hasOwn(methods, panel) ||
-          !methods[panel].includes(method) ||
-          !Array.isArray(args)
-        )
+        if (panel !== 'home' || !methods.includes(method) || !Array.isArray(args))
           throw Error('Unsupported home request.');
         if (method === 'status' && !args.length) {
           await this.tick();
-          return this.panelStatus(panel);
+          return this.status();
         }
         if (method === 'catalog' && !args.length)
           return {
@@ -1363,32 +1325,28 @@ export class CooHomeWorld {
         throw Error('Unsupported home request.');
       },
       stream: (panel, socket) => {
-        if (!Object.hasOwn(methods, panel) || !this.started) {
+        if (panel !== 'home' || !this.started) {
           socket.close('Home stream unavailable.');
           return;
         }
         this.clients.add(socket);
-        this.clientPanels.set(socket, panel);
-        if (panel === 'home') this.presence.set(socket, false);
+        this.presence.set(socket, false);
         socket.onClose(() => {
           this.clients.delete(socket);
-          this.clientPanels.delete(socket);
           this.presence.delete(socket);
         });
-        if (panel === 'home')
-          socket.onMessage?.(text => {
-            if (typeof text !== 'string' || text.length > 256) return;
-            try {
-              const message = JSON.parse(text);
-              if (message.type === 'presence' && typeof message.visible === 'boolean')
-                this.presence.set(socket, message.visible);
-            } catch {}
-          });
+        socket.onMessage?.(text => {
+          if (typeof text !== 'string' || text.length > 256) return;
+          try {
+            const message = JSON.parse(text);
+            if (message.type === 'presence' && typeof message.visible === 'boolean')
+              this.presence.set(socket, message.visible);
+          } catch {}
+        });
         try {
-          socket.send(JSON.stringify(this.panelStatus(panel)));
+          socket.send(JSON.stringify(this.status()));
         } catch {
           this.clients.delete(socket);
-          this.clientPanels.delete(socket);
           this.presence.delete(socket);
           socket.close('Home stream unavailable.');
         }

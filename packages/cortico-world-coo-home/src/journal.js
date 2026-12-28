@@ -137,21 +137,16 @@ export function migrateJournal({ garden, library, postcard, economy }) {
   return journal;
 }
 export function normalizeJournal(raw, savedAt, offset) {
-  if (
-    !plain(raw) ||
-    !plain(raw.skills) ||
-    !plain(raw.found) ||
-    !Array.isArray(raw.recent) ||
-    raw.recent.length > 10 ||
-    raw.recent.some(key => typeof key !== 'string' || !Object.hasOwn(SKILLS, key))
-  )
+  if (!plain(raw) || !plain(raw.skills) || !plain(raw.found) || !Array.isArray(raw.recent))
     throw Error('Invalid home journal.');
   const result = createJournal();
   for (const key of Object.keys(SKILLS)) {
     if (!counted(raw.skills[key])) throw Error('Invalid home skill.');
     result.skills[key] = raw.skills[key];
   }
-  result.recent = [...raw.recent];
+  result.recent = raw.recent
+    .filter(key => typeof key === 'string' && Object.hasOwn(SKILLS, key))
+    .slice(0, 10);
   for (const [id, item] of Object.entries(raw.found)) {
     if (
       !validIds.has(id) ||
@@ -160,14 +155,10 @@ export function normalizeJournal(raw, savedAt, offset) {
       !item.count ||
       (item.at !== null && (!Number.isFinite(item.at) || item.at > savedAt))
     )
-      throw Error('Invalid home discovery.');
+      continue;
     result.found[id] = { count: item.count, at: item.at === null ? null : item.at + offset };
   }
-  if (
-    raw.pinned !== null &&
-    (!designs.some(d => d.id === raw.pinned) || !Object.hasOwn(result.found, raw.pinned))
-  )
-    throw Error('Invalid pinned postcard.');
-  result.pinned = raw.pinned;
+  if (designs.some(d => d.id === raw.pinned) && Object.hasOwn(result.found, raw.pinned))
+    result.pinned = raw.pinned;
   return result;
 }

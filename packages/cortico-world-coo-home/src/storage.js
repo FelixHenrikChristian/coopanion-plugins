@@ -1,4 +1,4 @@
-import { mkdir, readFile, copyFile, rename, open, stat } from 'node:fs/promises';
+import { mkdir, readFile, copyFile, rename, writeFile, stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
 const LIMIT = 1024 * 1024;
@@ -33,6 +33,7 @@ export class HomeStore {
     this.directory = join(resolve(dataDir), 'coo-home');
     this.tail = Promise.resolve();
     this.recovery = 'new';
+    this.recoveredCopy = false;
     this.blocked = null;
   }
   async load(validate) {
@@ -55,7 +56,11 @@ export class HomeStore {
           state = validate(raw);
         // Inspect every candidate before choosing one: a newer interrupted
         // write or backup must not be overwritten by a downgraded plugin.
-        chosen ??= { state, recovery: raw.version === state.version ? recovery : 'migrated' };
+        chosen ??= {
+          state,
+          recoveredCopy: recovery !== 'normal',
+          recovery: raw.version === state.version ? recovery : 'migrated',
+        };
       } catch (error) {
         if (error.code === 'ENOENT') continue;
         if (['HOME_SAVE_UNSUPPORTED', 'HOME_SAVE_LIMIT'].includes(error.code)) {
@@ -74,6 +79,7 @@ export class HomeStore {
     }
     if (chosen) {
       this.recovery = chosen.recovery;
+      this.recoveredCopy = chosen.recoveredCopy;
       return chosen.state;
     }
     if (invalid) {
@@ -97,22 +103,18 @@ export class HomeStore {
       const temporary = join(this.directory, `${this.name}.pending.json`),
         file = join(this.directory, `${this.name}.json`),
         backup = join(this.directory, `${this.name}.backup.json`);
-      const handle = await open(temporary, 'w');
-      try {
-        await handle.writeFile(encoded);
-        await handle.sync();
-      } finally {
-        await handle.close();
-      }
-      // Keep the previous committed save available if an interrupted replace
-      // leaves an incomplete primary. The pending file is already fsynced.
-      try {
-        await copyFile(file, backup);
-      } catch (error) {
-        if (error.code !== 'ENOENT') throw error;
+      await writeFile(temporary, encoded, 'utf8');
+      // After recovery the primary may be corrupt. Keep the known good backup.
+      if (!this.recoveredCopy) {
+        try {
+          await copyFile(file, backup);
+        } catch (error) {
+          if (error.code !== 'ENOENT') throw error;
+        }
       }
       await replace(temporary, file);
       this.recovery = 'normal';
+      this.recoveredCopy = false;
     };
     const result = this.tail.then(action);
     this.tail = result.catch(() => {});

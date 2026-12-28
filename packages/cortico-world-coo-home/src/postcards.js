@@ -20,9 +20,7 @@ export function nextPostcard(previous, completedAt, level = 1, collected = {}) {
 }
 
 export function normalizePostcard(value, savedAt, offset) {
-  if (value === null) return null;
-  if (!postcardTitle(value) || !Number.isFinite(value.completedAt) || value.completedAt > savedAt) {
-    throw Error('Invalid framed postcard.');
-  }
+  if (!postcardTitle(value) || !Number.isFinite(value.completedAt) || value.completedAt > savedAt)
+    return null;
   return { id: value.id, completedAt: value.completedAt + offset };
 }

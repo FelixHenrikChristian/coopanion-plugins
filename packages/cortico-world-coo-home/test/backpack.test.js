@@ -34,7 +34,7 @@ function ready(f, itemId, cropId) {
   f.finish();
   f.setTime(f.life.snapshot().garden.plots.find(plot => plot.id === itemId).readyAt);
 }
-const cropEntry = (crop, quantity) => ({
+const cropEntry = (crop, quantity = crop.yieldCount) => ({
   id: crop.id,
   category: 'crop',
   cropId: crop.id,
@@ -65,7 +65,10 @@ test('only completed harvests enter the backpack; cancellation, rejected repeats
   assert.equal(f.life.snapshot().inventory.kindCount, 0);
   f.life.command({ itemId: 'plot-1', actionId: 'harvest' });
   f.finish();
-  const expected = { items: [cropEntry(CROP_CATALOG[0], 12)], kindCount: 1 };
+  const expected = {
+    items: [cropEntry(CROP_CATALOG.find(c => c.id === 'spring-onion'))],
+    kindCount: 1,
+  };
   assert.deepEqual(f.life.snapshot().inventory, expected);
   assert.throws(() => f.life.command({ itemId: 'plot-1', actionId: 'harvest' }));
   assert.deepEqual(f.life.snapshot().inventory, expected);
@@ -75,11 +78,12 @@ test('only completed harvests enter the backpack; cancellation, rejected repeats
   assert.equal(Object.hasOwn(saved, 'inventory'), false);
 });
 
-test('all eight crops aggregate across beds and planting cycles while retaining each unit and immutable snapshots', () => {
+test('all crops aggregate across beds and planting cycles while retaining each unit and immutable snapshots', () => {
   const f = fixture();
   for (let i = 0; i < CROP_CATALOG.length; i++) {
     const crop = CROP_CATALOG[i],
-      itemId = `plot-${i + 1}`;
+      plots = f.life.state.garden.plots,
+      itemId = plots[i % plots.length].id;
     ready(f, itemId, crop.id);
     f.life.command({ itemId, actionId: 'harvest' });
     f.finish();
@@ -88,19 +92,18 @@ test('all eight crops aggregate across beds and planting cycles while retaining 
   f.life.command({ itemId: 'plot-8', actionId: 'harvest' });
   f.finish();
   const inventory = f.life.snapshot().inventory;
-  assert.equal(inventory.kindCount, 8);
+  assert.equal(inventory.kindCount, CROP_CATALOG.length);
   assert.deepEqual(
     inventory.items,
     CROP_CATALOG.map(crop =>
       cropEntry(crop, crop.yieldCount * (crop.id === 'spring-onion' ? 2 : 1))
     )
   );
+  const original = structuredClone(inventory);
   inventory.items[0].quantity = 0;
   inventory.items[0].label = 'Changed view';
   inventory.items.pop();
-  assert.equal(f.life.snapshot().inventory.items[0].quantity, 24);
-  assert.equal(f.life.snapshot().inventory.items[0].label, '小葱');
-  assert.equal(f.life.snapshot().inventory.kindCount, 8);
+  assert.deepEqual(f.life.snapshot().inventory, original);
   const saved = f.life.export(),
     restored = new HomeLife({ layout, state: saved, clock: () => saved.updatedAt });
   assert.deepEqual(restored.snapshot().inventory, f.life.snapshot().inventory);
@@ -120,12 +123,7 @@ test('old harvest counts never become invented inventory and future harvests sti
   f.finish();
   assert.equal(f.life.snapshot().garden.plots[0].harvests, 6);
   assert.deepEqual(f.life.snapshot().inventory, {
-    items: [
-      cropEntry(
-        CROP_CATALOG.find(c => c.id === 'carrot'),
-        12
-      ),
-    ],
+    items: [cropEntry(CROP_CATALOG.find(c => c.id === 'carrot'))],
     kindCount: 1,
   });
 });

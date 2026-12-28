@@ -107,6 +107,13 @@ test('real World declares native config and a role-free prompt; only independent
   const reopened = f.create();
   await reopened.start();
   assert.ok(reopened.chatSystem().includes(marker));
+  await writeFile(ui.promptDocs[0].deploymentPath, 'EDITED_HOME_TEMPLATE {{home.wallet}}');
+  assert.ok(
+    reopened
+      .chatSystem()
+      .includes('EDITED_HOME_TEMPLATE ' + reopened.envPromptVars()['home.wallet'])
+  );
+  assert.ok(!reopened.chatSystem().includes(marker));
   assert.equal(reopened.brain.state.settings.aiEnabled, true);
 });
 

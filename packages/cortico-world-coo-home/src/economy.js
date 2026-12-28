@@ -3,7 +3,7 @@ import { CROP_CATALOG } from './garden.js';
 export const INITIAL_COINS = 100;
 export const ECONOMY_LIMIT = 1_000_000_000;
 const DAY = 24 * 60 * 60 * 1000,
-  MAX_RECEIPTS = 2048,
+  MAX_RECEIPTS = 64,
   MAX_TRANSACTIONS = 48;
 const plain = value => !!value && typeof value === 'object' && !Array.isArray(value);
 const integer = value => Number.isSafeInteger(value) && value >= 0 && value <= ECONOMY_LIMIT;
@@ -144,13 +144,16 @@ export function createEconomy(garden) {
   const stock = {};
   for (const crop of CROP_CATALOG) {
     const count = garden.plots.reduce((sum, plot) => sum + (plot.harvestedByCrop[crop.id] ?? 0), 0);
-    if (!integer(count)) throw Error('Legacy crop quantity exceeds the inventory limit.');
-    if (count) stock[crop.id] = count;
+    if (count) stock[crop.id] = Math.min(count, ECONOMY_LIMIT);
   }
   return { version: 1, balance: INITIAL_COINS, stock, requests: [], transactions: [] };
 }
 
-export function quoteCommerce({ kind, lines, seatId, eatAfter } = {}) {
+export function quoteCommerce(input = {}) {
+  return buildQuote(input, false);
+}
+
+function buildQuote({ kind, lines, seatId, eatAfter, total: savedTotal }, saved) {
   if (
     !['buy', 'sell', 'tea', 'consume', 'cook'].includes(kind) ||
     !Array.isArray(lines) ||
@@ -175,7 +178,7 @@ export function quoteCommerce({ kind, lines, seatId, eatAfter } = {}) {
   for (const row of lines) {
     if (
       !plain(row) ||
-      Object.keys(row).some(key => !['itemId', 'quantity'].includes(key)) ||
+      (!saved && Object.keys(row).some(key => !['itemId', 'quantity'].includes(key))) ||
       typeof row.itemId !== 'string' ||
       !integer(row.quantity) ||
       row.quantity < 1 ||
@@ -200,11 +203,14 @@ export function quoteCommerce({ kind, lines, seatId, eatAfter } = {}) {
       (kind === 'cook' && !item.recipe)
     )
       throw commerceError('这件物品不支持所选操作。');
-    if (kind === 'buy' && item.free)
+    if (kind === 'buy' && item.free && !saved)
       throw commerceError('小葱种子无限免费，在空田中直接播种即可。');
-    const unitPrice =
-      kind === 'sell' ? item.sellPrice : ['cook', 'consume'].includes(kind) ? 0 : item.buyPrice;
-    total += unitPrice * row.quantity;
+    let unitPrice = item.buyPrice;
+    if (saved) unitPrice = row.unitPrice;
+    else if (kind === 'sell') unitPrice = item.sellPrice;
+    else if (kind === 'cook' || kind === 'consume') unitPrice = 0;
+    if (!integer(unitPrice)) throw commerceError('无效的商品价格。');
+    if (!saved) total += unitPrice * row.quantity;
     if (!integer(total)) throw commerceError('本次交易金额过大，请减少数量。');
     rows.push({ itemId: item.id, quantity: row.quantity, unitPrice });
   }
@@ -213,27 +219,39 @@ export function quoteCommerce({ kind, lines, seatId, eatAfter } = {}) {
     version: 1,
     kind,
     lines: rows,
-    total,
+    total: saved ? savedTotal : total,
     ...(eatAfter ? { eatAfter: true } : {}),
     ...(kind === 'tea' ? { seatId: seatId ?? 'teahouse.cushion.front' } : {}),
   };
 }
 export function normalizeQuote(raw) {
-  if (!plain(raw) || raw.version !== 1) throw Error('Invalid saved commerce quote.');
-  let expected;
+  if (!plain(raw) || raw.version !== 1 || !integer(raw.total)) return null;
   try {
-    expected = quoteCommerce({
-      kind: raw.kind,
-      lines: raw.lines?.map(row => ({ itemId: row.itemId, quantity: row.quantity })),
-      seatId: raw.seatId,
-      eatAfter: raw.eatAfter,
-    });
-  } catch {
-    throw Error('Invalid saved commerce quote.');
+    return buildQuote(raw, true);
+  } catch (error) {
+    if (error.code !== 'HOME_COMMERCE') throw error;
+    return null;
   }
-  if (JSON.stringify(raw) !== JSON.stringify(expected))
-    throw Error('Invalid saved commerce prices.');
-  return expected;
+}
+
+// A retry identifies the same order even if the shop changed its prices.
+function sameOrder(left, right) {
+  if (left === right) return true;
+  try {
+    const a = JSON.parse(left);
+    const b = JSON.parse(right);
+    return (
+      a.kind === b.kind &&
+      a.seatId === b.seatId &&
+      a.eatAfter === b.eatAfter &&
+      a.lines.length === b.lines.length &&
+      a.lines.every(
+        (line, i) => line.itemId === b.lines[i].itemId && line.quantity === b.lines[i].quantity
+      )
+    );
+  } catch {
+    return false;
+  }
 }
 export const quoteFingerprint = quote => JSON.stringify(quote);
 export function requestStamp(requestId) {
@@ -247,7 +265,7 @@ export function existingCommerce(economy, requestId, fingerprint, now) {
   const stamp = requestStamp(requestId),
     record = economy.requests.find(row => row.requestId === requestId);
   if (record) {
-    if (record.fingerprint !== fingerprint)
+    if (!sameOrder(record.fingerprint, fingerprint))
       throw commerceError('同一笔交易不能更换商品，请重新提交。');
     return commerceReceipt(record, true);
   }
@@ -374,12 +392,22 @@ export function economySnapshot(economy, tasks) {
     transactions: clone(economy.transactions),
   };
 }
+function recentRequests(requests, limit = MAX_RECEIPTS) {
+  if (requests.length <= limit) return requests;
+  const settled = requests.filter(row => row.status !== 'pending');
+  const expired = new Set(
+    settled.sort((a, b) => a.settledAt - b.settledAt).slice(0, requests.length - limit)
+  );
+  return requests.filter(row => !expired.has(row));
+}
+
 export function acceptCommerce(economy, { requestId, quote, taskId, time, queued }) {
   economy.requests = economy.requests.filter(
     row => row.status === 'pending' || row.acceptedAt > time - 2 * DAY
   );
   if (economy.requests.some(r => r.requestId === requestId))
     throw commerceError('这份订单已经登记。');
+  economy.requests = recentRequests(economy.requests, MAX_RECEIPTS - 1);
   if (economy.requests.length >= MAX_RECEIPTS)
     throw commerceError('待核对的交易较多，请稍后再试。');
   const record = {
@@ -454,53 +482,86 @@ export function settleCommerce(economy, task, time) {
     : {};
 }
 
-export function normalizeEconomy(raw, tasks, offset = 0, plots = []) {
-  if (
-    !plain(raw) ||
-    raw.version !== 1 ||
-    !integer(raw.balance) ||
-    !plain(raw.stock) ||
-    !Array.isArray(raw.requests) ||
-    raw.requests.length > MAX_RECEIPTS ||
-    !Array.isArray(raw.transactions) ||
-    raw.transactions.length > MAX_TRANSACTIONS
-  )
-    throw Error('Invalid economy save.');
-  const stock = {};
-  for (const [id, count] of Object.entries(raw.stock)) {
-    const item = ITEMS.get(id);
-    if (!item || item.category === 'tea' || item.free || !integer(count) || count === 0)
-      throw Error('Invalid inventory quantity.');
-    stock[id] = count;
-  }
-  const ids = new Set(),
-    taskIds = new Set();
-  const requests = raw.requests.map(row => {
-    if (!plain(row)) throw Error('Invalid transaction receipt.');
-    try {
-      requestStamp(row.requestId);
-    } catch {
-      throw Error('Invalid transaction identifier.');
-    }
+const tradeKinds = new Set(['buy', 'sell', 'tea', 'consume', 'cook']);
+const bounded = value => typeof value === 'string' && value.length > 0 && value.length <= 128;
+const amount = value => Number.isSafeInteger(value) && value >= 0;
+function validTradeId(id, taskId) {
+  return bounded(taskId) && /^task-\d+$/.test(taskId) && id === 'trade-' + taskId.slice(5);
+}
+
+function savedTransactions(rows, offset) {
+  const history = new Map();
+  for (const row of rows) {
     if (
-      ids.has(row.requestId) ||
+      !plain(row) ||
+      !validTradeId(row.id, row.taskId) ||
+      !tradeKinds.has(row.kind) ||
+      !Number.isFinite(row.at) ||
+      !Number.isSafeInteger(row.coinDelta) ||
+      !amount(row.total) ||
+      !amount(row.balance) ||
+      !Array.isArray(row.lines) ||
+      !row.lines.length ||
+      row.lines.length > 20 ||
+      !row.lines.every(
+        line =>
+          plain(line) &&
+          bounded(line.itemId) &&
+          bounded(line.label) &&
+          bounded(line.unit) &&
+          amount(line.quantity) &&
+          line.quantity > 0 &&
+          amount(line.unitPrice)
+      )
+    )
+      continue;
+    // A receipt describes what was settled, including items no longer for sale.
+    history.set(row.id, {
+      id: row.id,
+      taskId: row.taskId,
+      kind: row.kind,
+      at: row.at + offset,
+      coinDelta: row.coinDelta,
+      total: row.total,
+      balance: row.balance,
+      lines: row.lines.map(({ itemId, label, quantity, unit, unitPrice }) => ({
+        itemId,
+        label,
+        quantity,
+        unit,
+        unitPrice,
+      })),
+    });
+  }
+  return [...history.values()].slice(-MAX_TRANSACTIONS);
+}
+
+function savedRequests(rows, offset) {
+  const requests = new Map();
+  const taskIds = new Set();
+  for (const row of rows) {
+    if (
+      !plain(row) ||
+      requests.has(row.requestId) ||
       taskIds.has(row.taskId) ||
       typeof row.fingerprint !== 'string' ||
       row.fingerprint.length > 3000 ||
-      !/^task-\d+$/.test(row.taskId) ||
-      row.transactionId !== `trade-${row.taskId.slice(5)}` ||
-      !['buy', 'sell', 'tea', 'consume', 'cook'].includes(row.kind) ||
+      !validTradeId(row.transactionId, row.taskId) ||
+      !tradeKinds.has(row.kind) ||
       !integer(row.total) ||
       !Number.isFinite(row.acceptedAt) ||
       typeof row.queued !== 'boolean' ||
-      !['pending', 'completed', 'cancelled'].includes(row.status)
+      !['pending', 'completed', 'cancelled'].includes(row.status) ||
+      (row.status !== 'pending' && !Number.isFinite(row.settledAt))
     )
-      throw Error('Invalid transaction receipt.');
-    ids.add(row.requestId);
+      continue;
+    try {
+      requestStamp(row.requestId);
+    } catch {
+      continue;
+    }
     taskIds.add(row.taskId);
-    if (row.status !== 'pending' && !Number.isFinite(row.settledAt))
-      throw Error('Invalid settlement clock.');
-    return {
+    requests.set(row.requestId, {
       requestId: row.requestId,
       fingerprint: row.fingerprint,
       taskId: row.taskId,
@@ -511,90 +572,74 @@ export function normalizeEconomy(raw, tasks, offset = 0, plots = []) {
       queued: row.queued,
       status: row.status,
       ...(row.status !== 'pending' ? { settledAt: row.settledAt + offset } : {}),
-    };
-  });
-  for (const task of tasks.filter(Boolean))
-    if (task.commerce) {
-      const record = requests.find(row => row.requestId === task.commerce.requestId);
-      if (
-        task.source !== 'manual' ||
-        !record ||
-        record.status !== 'pending' ||
-        record.taskId !== task.id ||
-        record.fingerprint !== quoteFingerprint(task.commerce.quote) ||
-        record.kind !== task.commerce.quote.kind ||
-        record.total !== task.commerce.quote.total
-      )
-        throw Error('Saved commerce task has no matching reservation.');
-    }
-  for (const record of requests.filter(row => row.status === 'pending'))
-    if (
-      !tasks.some(
-        task => task?.id === record.taskId && task.commerce?.requestId === record.requestId
-      )
-    )
-      throw Error('Orphaned saved transaction.');
-  const historyIds = new Set(),
-    transactions = raw.transactions.map(row => {
-      if (
-        !plain(row) ||
-        !/^trade-\d+$/.test(row.id) ||
-        row.id !== `trade-${String(row.taskId).slice(5)}` ||
-        !['buy', 'sell', 'tea', 'consume', 'cook'].includes(row.kind) ||
-        !Number.isFinite(row.at) ||
-        !Number.isSafeInteger(row.coinDelta) ||
-        Math.abs(row.coinDelta) > ECONOMY_LIMIT ||
-        !integer(row.total) ||
-        !integer(row.balance) ||
-        !Array.isArray(row.lines) ||
-        row.lines.length < 1 ||
-        row.lines.length > 20
-      )
-        throw Error('Invalid transaction history.');
-      if (historyIds.has(row.id)) throw Error('Duplicate transaction history.');
-      historyIds.add(row.id);
-      const lines = row.lines.map(line => {
-        const item = ITEMS.get(line.itemId);
-        if (!item || !integer(line.quantity) || line.quantity < 1 || !integer(line.unitPrice))
-          throw Error('Invalid transaction history item.');
-        return {
-          itemId: item.id,
-          label: item.label,
-          quantity: line.quantity,
-          unit: item.unit,
-          unitPrice: line.unitPrice,
-        };
-      });
-      if (
-        row.kind === 'cook' &&
-        (lines.length !== 1 ||
-          !ITEMS.get(lines[0].itemId)?.recipe ||
-          lines[0].quantity !== 1 ||
-          lines[0].unitPrice !== 0)
-      )
-        throw Error('Invalid cooked meal in transaction history.');
-      if (
-        lines.reduce((sum, line) => sum + line.quantity * line.unitPrice, 0) !== row.total ||
-        row.coinDelta !==
-          (row.kind === 'sell' ? row.total : ['buy', 'tea'].includes(row.kind) ? -row.total : 0)
-      )
-        throw Error('Invalid historical transaction amount.');
-      return {
-        id: row.id,
-        taskId: row.taskId,
-        kind: row.kind,
-        at: row.at + offset,
-        coinDelta: row.coinDelta,
-        total: row.total,
-        lines,
-        balance: row.balance,
-      };
     });
-  const result = { version: 1, balance: raw.balance, stock, requests, transactions };
-  try {
-    assertResources(result, tasks, plots);
-  } catch {
-    throw Error('Invalid saved resource reservations.');
   }
-  return result;
+  return requests;
+}
+
+export function normalizeEconomy(raw, tasks, offset = 0, plots = [], onDrop = () => {}) {
+  if (
+    !plain(raw) ||
+    raw.version !== 1 ||
+    !integer(raw.balance) ||
+    !plain(raw.stock) ||
+    !Array.isArray(raw.requests) ||
+    !Array.isArray(raw.transactions)
+  )
+    throw Error('Invalid economy save.');
+  const stock = {};
+  for (const [id, count] of Object.entries(raw.stock)) {
+    const item = ITEMS.get(id);
+    if (!item || item.category === 'tea' || item.free || !Number.isFinite(count)) continue;
+    const quantity = Math.min(Math.floor(count), ECONOMY_LIMIT);
+    if (quantity > 0) stock[id] = quantity;
+  }
+  const requests = savedRequests(raw.requests, offset);
+  const economy = {
+    version: 1,
+    balance: raw.balance,
+    stock,
+    requests: [],
+    transactions: savedTransactions(raw.transactions, offset),
+  };
+  // Forecast only the surviving prefix. A missing purchase may invalidate a
+  // later sowing, but must not discard unrelated work behind it.
+  const kept = [];
+  const pending = new Set();
+  for (const task of tasks.filter(Boolean)) {
+    const order = task.commerce;
+    const record = order && requests.get(order.requestId);
+    if (
+      order &&
+      (task.source !== 'manual' ||
+        record?.status !== 'pending' ||
+        record.taskId !== task.id ||
+        record.kind !== order.quote.kind ||
+        !sameOrder(record.fingerprint, quoteFingerprint(order.quote)))
+    ) {
+      onDrop(task);
+      continue;
+    }
+    try {
+      assertResources(economy, [...kept, task], plots);
+    } catch (error) {
+      if (error.code !== 'HOME_COMMERCE') throw error;
+      onDrop(task);
+      continue;
+    }
+    kept.push(task);
+    if (record) {
+      record.total = order.quote.total;
+      record.fingerprint = quoteFingerprint(order.quote);
+      pending.add(record);
+    }
+  }
+  for (const record of requests.values()) {
+    if (record.status === 'pending' && !pending.has(record)) {
+      record.status = 'cancelled';
+      record.settledAt = record.acceptedAt;
+    }
+  }
+  economy.requests = recentRequests([...requests.values()]);
+  return economy;
 }

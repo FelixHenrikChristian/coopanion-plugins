@@ -54,19 +54,12 @@ export function normalizeDecor(value = { owned: {}, equipped: {} }) {
     throw Error('Invalid furniture styles.');
   const result = { owned: {}, equipped: {} };
   for (const [id, keys] of Object.entries(value.owned)) {
-    if (
-      !Object.hasOwn(DECOR, id) ||
-      !Array.isArray(keys) ||
-      keys.length >= DECOR[id].length ||
-      new Set(keys).size !== keys.length ||
-      keys.some(key => key === 'default' || !decorStyle(id, key))
-    )
-      throw Error('Invalid purchased furniture style.');
-    result.owned[id] = [...keys];
+    if (!Array.isArray(keys) || !Object.hasOwn(DECOR, id)) continue;
+    const known = [...new Set(keys)].filter(key => key !== 'default' && decorStyle(id, key));
+    if (known.length) result.owned[id] = known;
   }
   for (const [id, key] of Object.entries(value.equipped)) {
-    if (!ownsStyle(result, id, key)) throw Error('Unowned furniture style.');
-    if (key !== 'default') result.equipped[id] = key;
+    if (key !== 'default' && ownsStyle(result, id, key)) result.equipped[id] = key;
   }
   return result;
 }

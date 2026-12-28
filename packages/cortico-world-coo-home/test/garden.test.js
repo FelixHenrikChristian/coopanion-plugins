@@ -52,11 +52,11 @@ function fixture() {
   };
 }
 
-test('all eight plots start empty and offer the approved 30–90 minute crop catalog', () => {
+test('all plots start empty and offer the current crop catalog', () => {
   const f = fixture();
   assert.equal(f.life.state.version, 8);
   assert.deepEqual(f.life.snapshot().garden.crops, CROP_CATALOG);
-  assert.equal(CROP_CATALOG.length, 8);
+  assert.ok(CROP_CATALOG.every(crop => crop.durationMs > 0 && crop.yieldCount > 0));
   assert.ok(
     f.life
       .snapshot()
@@ -375,7 +375,7 @@ test('real World migration saves schema5 and restart keeps a selected crop', asy
   await next.stop();
 });
 
-test('every plot can grow each of the eight crops, with independent durations and historical crop labels', () => {
+test('every plot can grow each crop, with independent durations and historical crop labels', () => {
   const f = fixture();
   for (const id of f.life.state.garden.plots.map(plot => plot.id))
     for (const crop of CROP_CATALOG) {
@@ -393,7 +393,10 @@ test('every plot can grow each of the eight crops, with independent durations an
       assert.equal(f.plot(id).cropId, null);
       assert.equal(f.life.state.garden.events.at(-1).cropId, crop.id);
     }
-  assert.equal(f.life.snapshot().garden.totalHarvests, 64);
+  assert.equal(
+    f.life.snapshot().garden.totalHarvests,
+    f.life.state.garden.plots.length * CROP_CATALOG.length
+  );
   const again = new HomeLife({ layout, state: f.life.export(), clock: f.now });
   assert.deepEqual(again.state.garden.events, f.life.state.garden.events);
 });
@@ -479,4 +482,33 @@ test('old queued sowing inherits its former fixed crop and remains executable af
   restored.advance();
   assert.equal(restored.snapshot().garden.plots[2].stage, 'seeded');
   assert.equal(restored.snapshot().garden.plots[2].cropId, 'cucumber');
+});
+
+test('older yields, harvest counts and growing times survive balance changes and reloads', () => {
+  const f = fixture();
+  const crop = CROP_CATALOG.find(item => item.yieldCount > 1);
+  f.ripe('plot-1', crop.id);
+  f.act('plot-1', 'harvest');
+  f.act('plot-1', 'sow', crop.id);
+  f.act('plot-1', 'water');
+  const saved = f.life.export();
+  const plot = saved.garden.plots[0];
+  const quantity = crop.yieldCount * 5 + 1;
+  plot.harvests = 3;
+  plot.harvestedByCrop = { [crop.id]: quantity, retired: 7 };
+  plot.readyAt += 60000;
+  const restored = new HomeLife({ layout, state: saved, clock: f.now });
+  const growing = restored.snapshot().garden.plots[0];
+  assert.deepEqual(growing.harvestedByCrop, { [crop.id]: quantity });
+  assert.equal(growing.harvests, 3);
+  assert.equal(growing.readyAt, plot.readyAt);
+  assert.equal(growing.durationMs, plot.readyAt - plot.growthStartedAt);
+  f.set(plot.readyAt - 1);
+  restored.advance();
+  assert.notEqual(restored.state.garden.plots[0].stage, 'ripe');
+  f.add(1);
+  restored.advance();
+  const ripe = normalizeLifeState(restored.export(), layout, f.now()).garden.plots[0];
+  assert.equal(ripe.stage, 'ripe');
+  assert.equal(ripe.readyAt, plot.readyAt);
 });

@@ -146,11 +146,7 @@ export function normalizeGarden(
     if (!source || !STAGES.has(source.stage) || !integer(source.cycle) || !integer(source.harvests))
       throw Error('Invalid garden crop state.');
     if (legacy) {
-      if (
-        source.cropId !== item.cropId ||
-        source.harvests !== (source.stage === 'empty' ? source.cycle + 1 : source.cycle)
-      )
-        throw Error('Invalid legacy garden crop state.');
+      if (source.cropId !== item.cropId) throw Error('Invalid legacy garden crop state.');
       // Version 2's unplanted display crop has no sowing cycle or planting
       // clock. Real crops retain their cycle, time and event identities.
       const display =
@@ -170,11 +166,7 @@ export function normalizeGarden(
           }
         : { ...source, cropId: source.stage === 'empty' ? null : source.cropId, legacyHarvests: 1 };
     }
-    if (
-      ![0, 1].includes(source.legacyHarvests) ||
-      source.harvests !== source.cycle + source.legacyHarvests - (source.stage === 'empty' ? 0 : 1)
-    )
-      throw Error('Invalid garden harvest count.');
+    if (!integer(source.legacyHarvests)) throw Error('Invalid garden harvest count.');
     if (
       source.stage === 'empty'
         ? source.cropId !== null
@@ -190,22 +182,10 @@ export function normalizeGarden(
       legacyHarvests: source.legacyHarvests,
     };
     const amounts = quantitiesKnown ? source.harvestedByCrop : {};
-    if (
-      !amounts ||
-      typeof amounts !== 'object' ||
-      Array.isArray(amounts) ||
-      Object.entries(amounts).some(
-        ([id, count]) =>
-          !Object.hasOwn(YIELDS, id) || !integer(count) || count % YIELDS[id][0] !== 0
-      )
-    )
-      throw Error('Invalid garden harvest quantities.');
-    if (
-      Object.entries(amounts).reduce((sum, [id, count]) => sum + count / YIELDS[id][0], 0) >
-      plot.harvests
-    )
-      throw Error('Invalid garden harvest quantities.');
-    plot.harvestedByCrop = { ...amounts };
+    plot.harvestedByCrop = {};
+    for (const [id, count] of Object.entries(amounts ?? {})) {
+      if (Object.hasOwn(YIELDS, id) && integer(count)) plot.harvestedByCrop[id] = count;
+    }
     for (const key of ['plantedAt', 'wateredAt', 'growthStartedAt', 'readyAt', 'lastHarvestAt'])
       plot[key] = stamp(source[key] ?? null);
     if (
@@ -227,10 +207,10 @@ export function normalizeGarden(
       if (
         ['plantedAt', 'wateredAt', 'growthStartedAt', 'readyAt'].some(key => plot[key] === null) ||
         plot.growthStartedAt < plot.plantedAt ||
-        plot.wateredAt < plot.growthStartedAt ||
-        Math.abs(plot.readyAt - plot.growthStartedAt - cropDuration(plot.cropId)) > 1
+        plot.wateredAt < plot.growthStartedAt
       )
         throw Error('Invalid growing plot clock.');
+      plot.readyAt = Math.max(plot.readyAt, plot.growthStartedAt + 1000);
     }
     return plot;
   });
@@ -246,9 +226,9 @@ export function normalizeGarden(
       !finite(value.at) ||
       !Object.hasOwn(CROP_MINUTES, value.cropId)
     )
-      throw Error('Invalid garden event.');
+      continue;
     const id = `garden:${plot.id}:${value.cycle}:${value.kind}`;
-    if (value.id !== id || eventIds.has(id)) throw Error('Invalid garden event identifier.');
+    if (value.id !== id || eventIds.has(id)) continue;
     eventIds.add(id);
     events.push({
       id,
@@ -276,6 +256,12 @@ function emit(garden, plot, kind, time) {
   garden.events = garden.events.slice(-MAX_EVENTS);
 }
 
+function growthDuration(plot) {
+  if (plot.readyAt !== null && plot.growthStartedAt !== null)
+    return plot.readyAt - plot.growthStartedAt;
+  return cropDuration(plot.cropId);
+}
+
 export function advanceGarden(garden, time) {
   for (const plot of garden.plots) {
     if (!['seedling', 'growing'].includes(plot.stage)) continue;
@@ -284,13 +270,13 @@ export function advanceGarden(garden, time) {
       emit(garden, plot, 'ripe', plot.readyAt);
     } else
       plot.stage =
-        (time - plot.growthStartedAt) / cropDuration(plot.cropId) < 0.35 ? 'seedling' : 'growing';
+        (time - plot.growthStartedAt) / growthDuration(plot) < 0.35 ? 'seedling' : 'growing';
   }
 }
 
 export function gardenSnapshot(garden, time) {
   const plots = garden.plots.map(plot => {
-    const durationMs = cropDuration(plot.cropId),
+    const durationMs = growthDuration(plot),
       growing = ['seedling', 'growing'].includes(plot.stage);
     const growth =
       plot.stage === 'ripe'
