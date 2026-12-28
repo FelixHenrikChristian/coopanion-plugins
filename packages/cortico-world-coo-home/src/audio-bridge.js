@@ -6,6 +6,8 @@ const NAME = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/;
 const MAX_AUDIO = 8 * 1024 * 1024,
   MAX_CACHE = 24 * 1024 * 1024,
   MAX_JSON = 256 * 1024;
+const MAX_FETCHES = 3;
+const MAX_WAITERS = 24;
 const plain = value => value && typeof value === 'object' && !Array.isArray(value);
 const number = (value, min, max, fallback) =>
   Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : fallback;
@@ -71,6 +73,7 @@ export class HostAudioBridge {
     this.cacheSize = 0;
     this.pending = new Map();
     this.busy = 0;
+    this.waiters = [];
   }
   configure(profile) {
     if (profile?.publicValue.key === this.profile?.publicValue.key) return;
@@ -81,6 +84,7 @@ export class HostAudioBridge {
   reset() {
     this.generation++;
     this.controller?.abort();
+    for (const waiter of this.waiters.splice(0)) waiter.reject(unavailable());
     this.profile = null;
     this.cache.clear();
     this.cacheSize = 0;
@@ -146,10 +150,15 @@ export class HostAudioBridge {
     const generation = this.generation;
     if (cacheKey && this.cache.has(cacheKey)) return this.cache.get(cacheKey).value;
     if (cacheKey && this.pending.has(cacheKey)) return this.pending.get(cacheKey);
-    if (this.busy >= 3) throw unavailable();
-    this.busy++;
+    if (this.waiters.length >= MAX_WAITERS) throw unavailable();
     const promise = (async () => {
+      if (this.busy < MAX_FETCHES) {
+        this.busy++;
+      } else {
+        await new Promise((resolve, reject) => this.waiters.push({ resolve, reject }));
+      }
       try {
+        if (generation !== this.generation) throw unavailable();
         const result = await run();
         if (generation !== this.generation) throw unavailable();
         this.valid(key);
@@ -169,7 +178,10 @@ export class HostAudioBridge {
       } catch {
         throw unavailable();
       } finally {
-        this.busy--;
+        // Transfer the occupied slot directly so a newcomer cannot jump the queue.
+        const next = this.waiters.shift();
+        if (next) next.resolve();
+        else this.busy--;
         if (generation === this.generation && cacheKey) this.pending.delete(cacheKey);
       }
     })();
@@ -246,6 +258,7 @@ export class HostAudioBridge {
         throw unavailable();
       const units = {};
       for (const [name, pair] of Object.entries(data.units)) {
+        if (name === '__proto__') continue;
         if (
           !NAME.test(name) ||
           !Array.isArray(pair) ||
@@ -257,7 +270,7 @@ export class HostAudioBridge {
           pair[1] > 10
         )
           throw unavailable();
-        Object.defineProperty(units, name, { value: [...pair], enumerable: true });
+        units[name] = [pair[0], pair[1]];
       }
       return { size: bytes.length, value: { hz: data.hz, units } };
     });

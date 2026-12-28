@@ -383,6 +383,46 @@ test('life-only streams omit figure models and use per-connection visibility', a
   await f.world.stop();
 });
 
+test('visible timers send idle snapshots every five seconds and task changes immediately', async t => {
+  const f = fixture();
+  await f.world.start();
+  t.after(() => f.world.stop());
+  const stream = new Stream();
+  stream.onMessage = handler => {
+    stream.receive = handler;
+  };
+  f.world.webUi().stream('home', stream);
+  stream.receive(JSON.stringify({ type: 'presence', visible: true }));
+  await f.world.control('settings', [{ autonomy: false }]);
+  const tick = async time => {
+    f.setTime(time);
+    await f.world.tick({ timer: true });
+  };
+  const snapshots = () => stream.messages.filter(message => message.life);
+  const start = snapshots().length;
+  for (let i = 1; i < 5; i++) await tick(1_000_000 + 1000 * i);
+  assert.equal(snapshots().length, start);
+  await tick(1_005_000);
+  assert.equal(snapshots().length, start + 1);
+  await f.world.tick();
+  assert.equal(snapshots().length, start + 2);
+  const { life } = await f.world.control('command', [{ itemId: 'living.sofa', actionId: 'sit' }]);
+  await tick(life.current.arrivalAt - 1);
+  const walking = snapshots().length;
+  await tick(life.current.arrivalAt);
+  assert.equal(snapshots().length, walking + 1);
+  assert.equal(snapshots().at(-1).life.current.phase, 'acting');
+  await tick(life.current.endsAt - 1);
+  await tick(life.current.endsAt);
+  assert.equal(snapshots().at(-1).life.current, null);
+  await f.world.control('pause', []);
+  const paused = snapshots().length;
+  await tick(life.current.endsAt + 1000);
+  assert.equal(snapshots().length, paused);
+  await tick(life.current.endsAt + 5000);
+  assert.equal(snapshots().length, paused + 1);
+});
+
 test('save failures are broadcast, commands roll back, and retry can recover', async () => {
   const f = fixture();
   await f.world.start();

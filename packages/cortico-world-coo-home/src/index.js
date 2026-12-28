@@ -277,6 +277,7 @@ export class CooHomeWorld {
     this.life = null;
     this.timer = null;
     this.savedAt = 0;
+    this.lastLifeBroadcastAt = 0;
     this.storageError = false;
     this.manualEpoch = 0;
     this.lifecycle = 0;
@@ -533,8 +534,10 @@ export class CooHomeWorld {
       }
     }
   }
-  broadcast(full = false) {
+  broadcast(full = false, now = this.clock()) {
+    if (!this.clients.size) return;
     this.send(full ? this.status() : { phase: 'life', life: this.lifeStatus() });
+    this.lastLifeBroadcastAt = now;
   }
   async persist() {
     const snapshot = this.life.snapshot();
@@ -635,20 +638,21 @@ export class CooHomeWorld {
         visible = this.visible(),
         state = this.life.state;
       if (timer && this.storageError && now < this.saveRetryAt) return;
-      if (
-        timer &&
-        !this.storageError &&
-        (state.paused || (!visible && now < this.nextBackgroundTick()))
-      )
+      const heartbeat = visible && now - this.lastLifeBroadcastAt >= 5000;
+      if (timer && !this.storageError && state.paused) {
+        if (heartbeat) this.broadcast(false, now);
         return;
+      }
+      if (timer && !this.storageError && !visible && now < this.nextBackgroundTick()) return;
       const previous = this.life.export(),
         lastTask = state.current,
         lastEvent = state.garden.events.at(-1)?.id;
       const wasActing = lastTask && state.updatedAt >= lastTask.arrivalAt;
+      let changed;
       try {
         this.life.advance(now, { visible, withSnapshot: false });
         const acting = state.current && now >= state.current.arrivalAt;
-        const changed =
+        changed =
           lastTask?.id !== state.current?.id ||
           wasActing !== acting ||
           state.recent.at(-1)?.id !== previous.recent.at(-1)?.id ||
@@ -660,7 +664,7 @@ export class CooHomeWorld {
         if (this.clients.size) this.broadcast();
         throw error;
       }
-      if (this.clients.size && (visible || !timer)) this.broadcast();
+      if (!timer || heartbeat || (visible && changed)) this.broadcast(false, now);
       if (!timer) return this.status();
     });
     const now = this.clock();

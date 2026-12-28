@@ -21,6 +21,23 @@ function fixture(state = null) {
   };
 }
 
+test('households reuse compiled routes but prepare new waypoints independently', () => {
+  const first = fixture().life.navigation;
+  const position = first.ground([5, 0.18, 7.05]);
+  first.prepare(position);
+  const second = fixture().life.navigation;
+  assert.equal(first.query, second.query);
+  assert.equal(first.cost, second.cost);
+  assert.throws(() => first.segments.clear(), TypeError);
+  assert.equal(first.prepare(layout.spawn), second.prepare(layout.spawn));
+  assert.throws(() => second.preparedRoute(layout.spawn, position), /这里没有已准备/);
+  second.prepare(position);
+  const route = first.preparedRoute(layout.spawn, position);
+  assert.deepEqual(second.preparedRoute(layout.spawn, position), route);
+  route.points[0][0]++;
+  assert.deepEqual(second.preparedRoute(layout.spawn, position).points[0], layout.spawn);
+});
+
 test('catalog covers home furniture, shops and every garden plot with usable actions', () => {
   const { life } = fixture();
   assert.ok(life.catalog.some(item => item.id === 'living.sofa'));

@@ -171,6 +171,7 @@ export class AppearanceBridge {
     this.audio = new HostAudioBridge({ fetcher, timeoutMs: Math.max(timeoutMs, 2500) });
     this.watchVersion = 0;
     this.validatedWatchVersion = 0;
+    this.lastConfigCheckAt = -Infinity;
     this.watchSnapshot = {};
   }
   snapshot() {
@@ -340,6 +341,13 @@ export class AppearanceBridge {
   }
   refresh() {
     if (!this.active) return Promise.resolve();
+    if (
+      this.base &&
+      this.socket?.readyState === 1 &&
+      this.watchVersion === this.validatedWatchVersion &&
+      performance.now() - this.lastConfigCheckAt < Math.max(this.retryMs * 10, 30_000)
+    )
+      return this.inflight ?? Promise.resolve();
     if (this.inflight) {
       this.refreshAgain = true;
       return this.inflight;
@@ -349,6 +357,7 @@ export class AppearanceBridge {
     const work = async () => {
       do {
         this.refreshAgain = false;
+        this.lastConfigCheckAt = performance.now();
         try {
           const config = await this.readConfig(),
             origins = candidates(config);
@@ -374,12 +383,10 @@ export class AppearanceBridge {
             this.base &&
             origins.includes(this.base) &&
             this.socket?.readyState === 1 &&
-            configKey === this.configKey
-          ) {
-            // Still verify live appearance after watcher messages; ordinary
-            // periodic retries only read the small host configuration.
-            if (this.watchVersion === this.validatedWatchVersion) return;
-          }
+            configKey === this.configKey &&
+            this.watchVersion === this.validatedWatchVersion
+          )
+            return;
           const order =
             this.base && origins.includes(this.base)
               ? [this.base, ...origins.filter(x => x !== this.base)]

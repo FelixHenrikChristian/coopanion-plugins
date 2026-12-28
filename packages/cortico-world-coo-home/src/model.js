@@ -68,20 +68,42 @@ function providerFailure(error) {
     '模型服务暂时无法完成回复，请稍后重试；已接受的家园任务仍可在活动列表查看。'
   );
 }
-async function textFile(file, limit, optional = false) {
+const selections = new Map();
+const MAX_SELECTIONS = 8;
+
+function parseBotConfig(text) {
+  const config = JSON.parse(text);
+  return {
+    name: config.activeProvider,
+    memory: typeof config.paths?.memory === 'string' ? config.paths.memory : 'workspace',
+    keepThinking: config.context?.keepPastThinking !== false,
+  };
+}
+
+async function selectedFile(
+  file,
+  previous,
+  { limit = 256 * 1024, parse = JSON.parse, optional = false } = {}
+) {
   try {
-    if ((await stat(file)).size > limit)
-      throw safeError('HOME_MODEL_CONFIG', '模型或人格配置过大，暂时无法读取。');
+    const { mtimeMs, size } = await stat(file);
+    if (size > limit) throw safeError('HOME_MODEL_CONFIG', '模型或人格配置过大，暂时无法读取。');
+    // A second same-size write can share the timestamp of a fresh file.
+    const stable = mtimeMs < Date.now() - 50;
+    if (stable && previous?.file === file && previous.mtimeMs === mtimeMs && previous.size === size)
+      return previous;
     const bytes = await readFile(file);
     if (bytes.length > limit)
       throw safeError('HOME_MODEL_CONFIG', '模型或人格配置过大，暂时无法读取。');
-    return (
+    const text = (
       bytes[0] === 255 && bytes[1] === 254
         ? bytes.subarray(2).toString('utf16le')
         : bytes.toString('utf8')
     ).replace(/^\uFEFF/, '');
+    const value = parse(text);
+    return stable ? { file, mtimeMs, size, value } : { value };
   } catch (error) {
-    if (optional && error.code === 'ENOENT') return '';
+    if (optional && error.code === 'ENOENT') return { value: '' };
     throw error;
   }
 }
@@ -99,9 +121,13 @@ export async function loadHostSdk() {
 }
 
 export async function selectedModel(ctx, sdk) {
+  const botDir = ctx?.botDir;
+  const previous = selections.get(botDir);
   try {
-    const config = JSON.parse(await textFile(join(ctx.botDir, 'config.json'), 256 * 1024));
-    const name = config.activeProvider;
+    const bot = await selectedFile(join(botDir, 'config.json'), previous?.bot, {
+      parse: parseBotConfig,
+    });
+    const { name, memory, keepThinking } = bot.value;
     if (
       typeof name !== 'string' ||
       !name ||
@@ -111,8 +137,9 @@ export async function selectedModel(ctx, sdk) {
       /[\\/\0:]/.test(name)
     )
       throw Error('No endpoint');
-    const stateRoot = sdk.providersRoot(),
-      entry = JSON.parse(await textFile(join(stateRoot, name, 'config.json'), 256 * 1024));
+    const stateRoot = sdk.providersRoot();
+    const provider = await selectedFile(join(stateRoot, name, 'config.json'), previous?.provider);
+    const entry = structuredClone(provider.value);
     if (
       !plain(entry) ||
       typeof entry.kind !== 'string' ||
@@ -124,18 +151,29 @@ export async function selectedModel(ctx, sdk) {
       throw Error('No selected model');
     const module = sdk.providerModule(entry.kind);
     if (module.availability?.(name, entry, 'zh')?.ready === false) throw Error('Unavailable');
-    const memory = typeof config.paths?.memory === 'string' ? config.paths.memory : 'workspace';
-    const memoryDir = isAbsolute(memory) ? memory : resolve(ctx.botDir, memory);
-    const constitution = await textFile(join(memoryDir, 'CONSTITUTION.md'), 64 * 1024, true);
+    const memoryDir = isAbsolute(memory) ? memory : resolve(botDir, memory);
+    const constitution = await selectedFile(
+      join(memoryDir, 'CONSTITUTION.md'),
+      previous?.constitution,
+      {
+        limit: 64 * 1024,
+        parse: text => text,
+        optional: true,
+      }
+    );
+    selections.delete(botDir);
+    selections.set(botDir, { bot, provider, constitution });
+    if (selections.size > MAX_SELECTIONS) selections.delete(selections.keys().next().value);
     return {
       name,
-      entry: structuredClone(entry),
+      entry,
       spec: structuredClone(entry.spec),
       stateRoot,
-      keepThinking: config.context?.keepPastThinking !== false,
-      constitution,
+      keepThinking,
+      constitution: constitution.value,
     };
   } catch (error) {
+    selections.delete(botDir);
     if (error.code === 'HOME_MODEL_CONFIG') throw error;
     throw safeError(
       'HOME_MODEL_CONFIG',

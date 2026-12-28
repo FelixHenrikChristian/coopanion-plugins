@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, rm, utimes } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { HomeModel, selectedModel } from '../src/model.js';
@@ -280,6 +280,50 @@ test('provider HTTP failures expose only safe categories without upstream privat
     error => error.code === 'HOME_MODEL_FAILED' && !error.message.includes('PRIVATE')
   );
   await f.model.close();
+});
+
+test('stable model files invalidate independently and provider availability stays live', async t => {
+  const botDir = await mkdtemp(join(tmpdir(), 'home-selection-'));
+  t.after(() => rm(botDir, { recursive: true, force: true }));
+  await mkdir(join(botDir, 'fixture'));
+  const bot = join(botDir, 'config.json');
+  const provider = join(botDir, 'fixture', 'config.json');
+  const constitution = join(botDir, 'CONSTITUTION.md');
+  const save = async (path, value, age = 10) => {
+    await writeFile(path, value);
+    const time = 1_700_000_000 + age;
+    await utimes(path, time, time);
+  };
+  const entry = model => JSON.stringify({ kind: 'fixture', spec: { model, thinking: false } });
+  await save(bot, JSON.stringify({ activeProvider: 'fixture', paths: { memory: '.' } }));
+  await save(provider, entry('one'));
+  await save(constitution, 'first');
+  let ready = true;
+  const select = () =>
+    selectedModel(
+      { botDir },
+      {
+        providersRoot: () => botDir,
+        providerModule: () => ({ availability: () => ({ ready }) }),
+      }
+    );
+  const first = await select();
+  first.entry.spec.model = 'modified';
+  assert.equal((await select()).entry.spec.model, 'one');
+  await save(provider, entry('two'), 20);
+  assert.equal((await select()).spec.model, 'two');
+  await save(constitution, 'longer text');
+  assert.equal((await select()).constitution, 'longer text');
+  await rm(constitution);
+  assert.equal((await select()).constitution, '');
+  await save(constitution, 'replacement');
+  assert.equal((await select()).constitution, 'replacement');
+  ready = false;
+  await assert.rejects(select(), { code: 'HOME_MODEL_CONFIG' });
+  ready = true;
+  await select();
+  await rm(provider);
+  await assert.rejects(select(), { code: 'HOME_MODEL_CONFIG' });
 });
 
 test('selected endpoint and model are read each job, only Constitution is used', async t => {

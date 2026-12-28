@@ -2,10 +2,40 @@ import { createNavigationQuery } from '../data/navigation-query.js';
 
 const distance = (a, b) => Math.hypot(a[0] - b[0], a[2] - b[2]);
 const key = p => p.map(v => Math.round(v * 1e5)).join(',');
+const graphs = new WeakMap();
+
+function freezeRows(rows) {
+  for (const row of rows) Object.freeze(row);
+  return Object.freeze(rows);
+}
+
+// Object.freeze alone leaves a Map's entries writable.
+function freezeLookup(map) {
+  const readOnly = {
+    value() {
+      throw new TypeError('Compiled navigation tables are read-only.');
+    },
+  };
+  Object.defineProperties(map, { set: readOnly, delete: readOnly, clear: readOnly });
+  Object.freeze(map);
+}
 
 /** A fixed, precompiled scene graph; background activities never scan geometry. */
 export class HomeNavigation {
   constructor(layout) {
+    let cached = graphs.get(layout);
+    if (!cached) {
+      this.#compile(layout);
+      const { links, ...tables } = this;
+      cached = { tables: Object.freeze(tables), baseLinks: links };
+      graphs.set(layout, cached);
+    } else {
+      Object.assign(this, cached.tables);
+    }
+    // Only the link index grows as this household visits new positions.
+    this.links = new Map(cached.baseLinks);
+  }
+  #compile(layout) {
     if (
       !layout ||
       !Array.isArray(layout.items) ||
@@ -15,8 +45,13 @@ export class HomeNavigation {
       throw Error('Home navigation data is unavailable.');
     this.layout = layout;
     this.query = createNavigationQuery(layout);
-    this.nodes = layout.navigation.nodes;
-    if (this.nodes.length > 256) throw Error('Home navigation graph exceeds its limit.');
+    if (layout.navigation.nodes.length > 256)
+      throw Error('Home navigation graph exceeds its limit.');
+    this.nodes = Object.freeze(
+      layout.navigation.nodes.map(node =>
+        Object.freeze({ ...node, position: Object.freeze([...node.position]) })
+      )
+    );
     this.indices = new Map(this.nodes.map((n, i) => [n.id, i]));
     this.exact = new Map(this.nodes.map((n, i) => [key(n.position), i]));
     this.links = new Map();
@@ -35,8 +70,8 @@ export class HomeNavigation {
       this.next[a][b] = b;
       this.next[b][a] = a;
       const segment = this.heightProfile(this.nodes[a].position, this.nodes[b].position);
-      this.segments.set(`${a}:${b}`, segment);
-      this.segments.set(`${b}:${a}`, segment.toReversed());
+      this.segments.set(`${a}:${b}`, freezeRows(segment));
+      this.segments.set(`${b}:${a}`, Object.freeze(segment.toReversed()));
     }
     for (let k = 0; k < n; k++)
       for (let i = 0; i < n; i++)
@@ -45,6 +80,11 @@ export class HomeNavigation {
             this.cost[i][j] = this.cost[i][k] + this.cost[k][j];
             this.next[i][j] = this.next[i][k];
           }
+    freezeRows(this.cost);
+    freezeRows(this.next);
+    freezeLookup(this.indices);
+    freezeLookup(this.exact);
+    freezeLookup(this.segments);
     for (const point of [
       layout.spawn,
       ...layout.items.flatMap(item => [
@@ -53,6 +93,13 @@ export class HomeNavigation {
       ]),
     ])
       this.prepare(point);
+    for (const links of this.links.values()) {
+      for (const link of links) {
+        freezeRows(link.points);
+        Object.freeze(link);
+      }
+      Object.freeze(links);
+    }
   }
   ground(value) {
     if (!Array.isArray(value) || value.length !== 3 || !value.every(Number.isFinite))

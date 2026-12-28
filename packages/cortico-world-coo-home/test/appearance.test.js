@@ -4,6 +4,7 @@ import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AppearanceBridge, candidates, localOrigin, readPetConfig } from '../src/appearance.js';
+import { HostAudioBridge } from '../src/audio-bridge.js';
 
 const skin = figure => ({
   figure,
@@ -172,6 +173,28 @@ test('selected appearance exposes rendering metadata only, fetches models read-o
   const count = f.requests.length;
   await f.bridge.refresh();
   assert.equal(f.requests.length, count, 'Cached live watcher avoids repeated catalog requests');
+});
+
+test('healthy watcher defers config checks but preferences and disconnects bypass the interval', async t => {
+  let now = 0;
+  t.mock.method(performance, 'now', () => now);
+  const f = fixture({ bridge: { retryMs: 3000 } });
+  t.after(() => f.bridge.stop());
+  const reads = t.mock.method(f.bridge, 'readConfig');
+  await f.bridge.start();
+  now = 29_999;
+  await f.bridge.refresh();
+  assert.equal(reads.mock.callCount(), 1);
+  now++;
+  await f.bridge.refresh();
+  assert.equal(reads.mock.callCount(), 2);
+  f.state.skin = skin('fixture-two');
+  f.sockets[0].prefs(f.state.skin);
+  await settle(f.bridge);
+  assert.equal(reads.mock.callCount(), 3);
+  f.sockets[0].close();
+  await f.bridge.refresh();
+  assert.equal(reads.mock.callCount(), 4);
 });
 
 test('watcher follows figure and outfit changes, reconnects and releases resources', async t => {
@@ -474,6 +497,63 @@ test('audio proxy accepts only selected sound names and fixed speech resources',
   );
   await f.bridge.stop();
   await assert.rejects(() => f.bridge.soundAsset({ key, name: 'note' }));
+});
+
+test('audio admits three requests, queues 24 in order and cancels the queue on reset', async () => {
+  const started = [];
+  const gates = Array.from({ length: 27 }, () => Promise.withResolvers());
+  const audio = new HostAudioBridge({
+    fetcher: async (url, { body }) => {
+      const index = Number(JSON.parse(body).text);
+      started.push(index);
+      await gates[index].promise;
+      return Response.json({ units: [] });
+    },
+  });
+  const profile = { publicValue: { key: 'fixture' }, origin: 'http://127.0.0.1:7797' };
+  audio.configure(profile);
+  const request = index => audio.speechUnits({ key: 'fixture', text: String(index) });
+  const calls = gates.map((_, i) => request(i));
+  assert.deepEqual(started, [0, 1, 2]);
+  await assert.rejects(request(27), /家园声音暂不可用/);
+  gates[1].resolve();
+  await calls[1];
+  gates[2].resolve();
+  await calls[2];
+  assert.deepEqual(started, [0, 1, 2, 3, 4]);
+  const cancelled = calls.slice(5).map(call => assert.rejects(call, /家园声音暂不可用/));
+  const active = [0, 3, 4].map(i => assert.rejects(calls[i], /家园声音暂不可用/));
+  audio.reset();
+  await Promise.all(cancelled);
+  for (const gate of gates) gate.resolve();
+  await Promise.all(active);
+  assert.deepEqual(started, [0, 1, 2, 3, 4]);
+  audio.configure(profile);
+  assert.deepEqual(await request(0), { units: [] });
+});
+
+test('queued bank requests share a fetch and skip prototype keys', async () => {
+  const gate = Promise.withResolvers();
+  let reads = 0;
+  const audio = new HostAudioBridge({
+    fetcher: async url => {
+      if (url.endsWith('/api/speech')) {
+        await gate.promise;
+        return Response.json({ units: [] });
+      }
+      reads++;
+      return Response.json({ hz: 400, units: { ['__proto__']: [0, 1], a: [1, 2] } });
+    },
+  });
+  audio.configure({ publicValue: { key: 'fixture' }, origin: 'http://127.0.0.1:7797' });
+  const speech = Array.from({ length: 3 }, () => audio.speechUnits({ key: 'fixture', text: 'x' }));
+  const manifest = () => audio.speechBank({ key: 'fixture', part: 'manifest' });
+  const both = Promise.all([manifest(), manifest()]);
+  assert.equal(reads, 0);
+  gate.resolve();
+  await Promise.all(speech);
+  for (const bank of await both) assert.deepEqual(bank.units, { a: [1, 2] });
+  assert.equal(reads, 1);
 });
 
 test('audio response is invalidated if the selected profile changes during fetch', async t => {
