@@ -140,7 +140,7 @@ export function wishMessage(offer) {
   return (
     '家园心愿：用你自己的口吻说说你想做的事，简短问一声主人。比如「' +
     question +
-    '」只有你会在家园行动，主人在屏幕外。你还在等答复，此刻不要调用工具。主人明确同意后用 coo_home 的 acceptWish，明确拒绝时用 declineWish，offerId 为 ' +
+    '」只有你会在家园行动，主人在屏幕外。你还在等答复，此刻不要调用工具。主人明确答复后调用 coo_home_offer，同意用 decision: "accept_wish"，拒绝用 decision: "decline_wish"，offerId 为 ' +
     offer.id +
     '。'
   );

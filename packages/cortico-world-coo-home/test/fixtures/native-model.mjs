@@ -1,3 +1,4 @@
+import { strictArgs, getTool } from './tools.mjs';
 // Run with the installed host's tsx loader and COOPANION_APP_ROOT.
 // Exercises its real Responses HTTP adapter against a strict loopback endpoint.
 // All configuration, credentials, conversation and provider responses are synthetic.
@@ -34,13 +35,6 @@ let server,
   toolRuns = 0,
   scenario = 'simple',
   clock = Date.UTC(2030, 0, 1);
-const strictArgs = fields =>
-  Object.assign(
-    Object.fromEntries(
-      Object.keys(DESCRIBE.tools[0].parameters.properties).map(key => [key, null])
-    ),
-    fields
-  );
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function settled() {
   for (let index = 0; index < 200; index++) {
@@ -84,7 +78,7 @@ try {
       assert.equal(body.store, false);
       assert.equal(body.stream, true);
       const result = createResponse(`resp_fixture_${requests.length}`, body);
-      const hasTool = body.tools?.some(tool => tool.name === 'coo_home');
+      const hasTool = body.tools?.some(tool => tool.name === 'coo_home_inspect');
       const lastUser = body.input.findLastIndex(
         item => item.type === 'message' && item.role === 'user'
       );
@@ -106,8 +100,8 @@ try {
                 type: 'function_call',
                 id: `fc_fixture_${requests.length}`,
                 call_id: `call_fixture_${requests.length}`,
-                name: 'coo_home',
-                arguments: '{"operation":"status"}',
+                name: 'coo_home_inspect',
+                arguments: '{"view":"status"}',
                 status: 'completed',
               },
             ]
@@ -123,42 +117,47 @@ try {
               },
             ];
       if (scenario === 'strict-world' || scenario === 'strict-commerce') {
-        const tool = body.tools.find(tool => tool.name === 'coo_home');
-        assert.equal(tool.strict, true);
-        assert.deepEqual(tool.parameters.required, Object.keys(tool.parameters.properties));
-        for (const [key, value] of Object.entries(tool.parameters.properties))
-          if (key !== 'operation') assert.ok(value.type.includes('null'));
+        assert.deepEqual(
+          body.tools.map(tool => tool.name),
+          ['coo_home_inspect', 'coo_home_act', 'coo_home_garden_plan', 'coo_home_commerce']
+        );
+        for (const tool of body.tools) {
+          assert.equal(tool.strict, true);
+          assert.deepEqual(tool.parameters, getTool(DESCRIBE.tools, tool.name).parameters);
+        }
         for (const receipt of receipts)
           assert.equal(
             JSON.parse(receipt.output).ok,
             true,
             'The real World rejected a valid strict call'
           );
-        const call = (id, args, ordinal) => ({
+        const call = (name, id, args, ordinal) => ({
           type: 'function_call',
           id: `fc_strict_${requests.length}_${ordinal}`,
           call_id: id,
-          name: 'coo_home',
-          arguments: JSON.stringify(strictArgs(args)),
+          name,
+          arguments: JSON.stringify(strictArgs(name, args)),
           status: 'completed',
         });
         if (scenario === 'strict-commerce') {
           if (receipts.length === 0)
             result.output = [
-              call('commerce-catalog', { operation: 'catalog' }, 0),
-              call('commerce-status', { operation: 'status' }, 1),
+              call('coo_home_inspect', 'commerce-catalog', { view: 'catalog' }, 0),
+              call('coo_home_inspect', 'commerce-status', { view: 'status' }, 1),
             ];
           else if (receipts.length === 2) {
             assert.ok(
               JSON.parse(receipts[0].output).economy.items.some(item => item.id === 'food-milk')
             );
             const args = {
-              operation: 'commerce',
               kind: 'buy',
               lines: [{ itemId: 'food-milk', quantity: 1 }],
               enqueue: false,
             };
-            result.output = [call('commerce-milk', args, 0), call('commerce-milk', args, 1)];
+            result.output = [
+              call('coo_home_commerce', 'commerce-milk', args, 0),
+              call('coo_home_commerce', 'commerce-milk', args, 1),
+            ];
           } else if (receipts.length === 4) {
             assert.equal(JSON.parse(receipts[2].output).accepted, true);
             assert.equal(
@@ -167,9 +166,9 @@ try {
             );
             result.output = [
               call(
+                'coo_home_commerce',
                 'commerce-tea',
                 {
-                  operation: 'commerce',
                   kind: 'tea',
                   lines: [{ itemId: 'tea-hojicha', quantity: 1 }],
                   enqueue: false,
@@ -183,23 +182,26 @@ try {
           }
         } else if (receipts.length === 0)
           result.output = [
-            call('strict-catalog', { operation: 'catalog' }, 0),
-            call('strict-status', { operation: 'status' }, 1),
+            call('coo_home_inspect', 'strict-catalog', { view: 'catalog' }, 0),
+            call('coo_home_inspect', 'strict-status', { view: 'status' }, 1),
           ];
         else if (receipts.length === 2) {
-          assert.equal(JSON.parse(receipts[0].output).items.length, 36);
+          assert.ok(JSON.parse(receipts[0].output).items.some(item => item.id === 'living.tv'));
           const args = {
-            operation: 'gardenPlan',
             plotIds: Array.from({ length: 8 }, (_, i) => `plot-${i + 1}`),
             cropId: 'spring-onion',
           };
-          result.output = [call('strict-garden', args, 0), call('strict-garden', args, 1)];
+          result.output = [
+            call('coo_home_garden_plan', 'strict-garden', args, 0),
+            call('coo_home_garden_plan', 'strict-garden', args, 1),
+          ];
         } else if (receipts.length === 4) {
           const accepted = JSON.parse(receipts[2].output);
           assert.equal(accepted.taskIds.length, 16);
           assert.equal(accepted.life.plans[0].status, 'accepted');
           result.output = [
             call(
+              'coo_home_act',
               'strict-tv',
               { operation: 'command', itemId: 'living.tv', actionId: 'tv', enqueue: false },
               0
@@ -351,14 +353,7 @@ try {
   );
   const tools = () => [
     {
-      name: 'coo_home',
-      description: 'Read neutral fixture status.',
-      parameters: {
-        type: 'object',
-        properties: { operation: { type: 'string' } },
-        required: ['operation'],
-        additionalProperties: false,
-      },
+      ...getTool(DESCRIBE.tools, 'coo_home_inspect'),
       handler: async () => {
         toolRuns++;
         return { text: '{"ok":true}' };

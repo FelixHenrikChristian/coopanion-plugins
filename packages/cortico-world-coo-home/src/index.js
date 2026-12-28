@@ -6,10 +6,10 @@ import { postcardTitle } from './postcards.js';
 import { skillSummary } from './journal.js';
 import { wishInfo } from './wishes.js';
 import { resolveAtmosphere } from '../data/season-clock.js';
-import { BOOKS, findBook } from './library.js';
+import { BOOKS } from './library.js';
 import { HomeLife, normalizeLifeState } from './life.js';
 import { HomeStore } from './storage.js';
-import { CROP_CATALOG, validateCrop } from './garden.js';
+import { CROP_CATALOG } from './garden.js';
 import { HomeModel, safeError, checkAbort } from './model.js';
 import { HomeChat } from './chat.js';
 import { HomeBrain, dayAt } from './brain.js';
@@ -22,89 +22,10 @@ import {
   migrateHomeConfig,
 } from './native-config.js';
 import { economyCatalog } from './economy.js';
+import { TOOL_SPECS, toolsFor, toolArgs } from './tools.js';
 
-const OPERATIONS = [
-  'status',
-  'catalog',
-  'command',
-  'gardenPlan',
-  'acceptHarvest',
-  'acceptWish',
-  'declineWish',
-  'commerce',
-  'walk',
-  'cancel',
-  'pause',
-  'resume',
-];
-const PARAMETERS = {
-  operation: {
-    type: 'string',
-    enum: OPERATIONS,
-    description:
-      '家园操作。查目录用 operation="catalog"，查状态用 operation="status"，使用家具用 operation="command"。',
-  },
-  itemId: { type: ['string', 'null'] },
-  actionId: {
-    type: ['string', 'null'],
-    description: '物件的动作 ID，例如 sit。仅在 operation="command" 时填写。',
-  },
-  cropId: { type: ['string', 'null'], enum: [...CROP_CATALOG.map(crop => crop.id), null] },
-  plotIds: { type: ['array', 'null'], items: { type: 'string' }, minItems: 1, maxItems: 8 },
-  position: { type: ['array', 'null'], items: { type: 'number' }, minItems: 3, maxItems: 3 },
-  enqueue: { type: ['boolean', 'null'] },
-};
-Object.assign(PARAMETERS, {
-  bookId: { type: ['string', 'null'], enum: [...BOOKS.map(b => b.id), null] },
-  eatAfter: { type: ['boolean', 'null'] },
-  offerId: { type: ['string', 'null'] },
-  kind: { type: ['string', 'null'], enum: ['buy', 'sell', 'tea', 'consume', 'cook', null] },
-  lines: {
-    type: ['array', 'null'],
-    minItems: 1,
-    maxItems: 20,
-    items: {
-      type: 'object',
-      additionalProperties: false,
-      required: ['itemId', 'quantity'],
-      properties: {
-        itemId: { type: 'string' },
-        quantity: { type: 'integer', minimum: 1, maximum: 1_000_000_000 },
-      },
-    },
-  },
-  seatId: {
-    type: ['string', 'null'],
-    enum: ['teahouse.cushion.front', 'teahouse.cushion.back', null],
-  },
-});
-const TOOL = {
-  name: 'coo_home',
-  strict: true,
-  description:
-    '查询和控制独立的 coo 家园。先用 catalog 找物件、动作和作物。不适用的字段填 null。command/walk 安排单项活动；gardenPlan 用 plotIds 和 cropId 一次安排最多8块田的播种及首次浇水，自动跳过已种同作物或被其他作物占用的田，不会铲除现有作物。批量种田必须用 gardenPlan，不能逐条发送互相覆盖的播种指令。回执 accepted/queued 仅表示安排，只有 recent 或 plans 的 completed 才表示完成。status 的 schedule 表示当前作息和待完成步骤，current 为正在执行的活动；moments 提供近两天已完成的生活片段，回答今天的活动时按 localDay 筛选，只转述记录中的事实。不会操作桌面角色或衣装。',
-  tags: ['read', 'act', 'write'],
-  parameters: {
-    type: 'object',
-    additionalProperties: false,
-    required: Object.keys(PARAMETERS),
-    properties: PARAMETERS,
-  },
-};
-TOOL.description +=
-  ' commerce 用 kind=buy/sell/tea/consume 和 lines[{itemId,quantity}] 安排购物、卖菜、茶房品茶或食用背包食品。目录 economy 包含合法商品与固定价格；先查金币、库存和预留量。只有用户明确要求才可消费或卖菜。买卖须走到便利店柜台，茶饮须走到茶房坐垫，完成才结算。付费种子每包种一畦，小葱种子无限免费。不要直接 command buy/sell/orderTea/consume。';
-TOOL.description +=
-  ' 同一条桌面指令先收再卖或先买种再播时，从第二步起给后续操作传 enqueue=true。已安排采收的成熟作物可用于后续订单，按实际采收结算。gardenPlan 返回 already-planned 表示前面的任务已覆盖该畦。';
-TOOL.description +=
-  ' 用户可以在可阅读的家具安排 command read，并使用 catalog.books 中的 bookId 指定书籍；一本书按章记录，只有完成的章节可当作实际读过的内容。';
-TOOL.description +=
-  ' 用户指定用收成做菜时，commerce kind=cook，每次一份，lines 选择 economy 目录中有 recipe 的菜品。eatAfter=true 会做好后去餐桌吃；否则存入背包。';
-TOOL.description +=
-  ' 只有当前对话中主人明确答应刚才的采收邀请（例如“去吧”）时才使用 acceptHarvest 和该邀请的 offerId；仅采收原先提醒的成熟作物。status 返回 life.harvestOffer。';
-TOOL.description +=
-  ' 家园里的活动由你自己完成，主人在屏幕外。说说自己的计划和感受，不要邀请主人参加。收到家园心愿时用第一人称询问“我想去……，可以吗？”。只在桌面对话中主人明确同意或拒绝刚才那次心愿时，用 acceptWish 或 declineWish 和原 offerId。禁止自问自答，禁止代替主人同意。status 的 life.wishOffer 是当前有效的心愿。未答、话题不明或已过期时不要派工。';
 export const DESCRIBE = Object.freeze({
-  tools: [TOOL],
+  tools: TOOL_SPECS,
   events: [
     {
       type: 'coo-home.garden',
@@ -119,133 +40,6 @@ export const DESCRIBE = Object.freeze({
   ],
 });
 const plain = value => !!value && typeof value === 'object' && !Array.isArray(value);
-function toolArgs(value) {
-  if (!plain(value)) throw safeError('HOME_COMMAND', '请选择有效的家园操作。');
-  // Some desktop calls use action for the operation. Keep actionId for furniture.
-  if (Object.hasOwn(value, 'action')) {
-    const { action, operation, ...fields } = value;
-    if (action != null && operation != null && action !== operation) {
-      throw safeError(
-        'HOME_COMMAND',
-        'operation 和 action 指定了不同的家园操作，请仅填写 operation。'
-      );
-    }
-    value = { operation: operation ?? action, ...fields };
-  }
-  // In-flight replies from 0.8.2 retain their original receipt fingerprints.
-  const legacyTV =
-    ['acceptTV', 'declineTV'].includes(value.operation) && /^tv-[a-f0-9]{20}$/.test(value.offerId);
-  if (!legacyTV && (!Object.hasOwn(value, 'operation') || !OPERATIONS.includes(value.operation)))
-    throw safeError('HOME_COMMAND', '请用 operation 指定家园操作，例如 operation="catalog"。');
-  if (Object.keys(value).some(key => !Object.hasOwn(PARAMETERS, key)))
-    throw safeError('HOME_COMMAND', '家园操作包含不支持的参数。');
-  // Responses strict schemas fill all optional slots. Only known null slots
-  // mean omitted; unknown keys and unrelated non-null values still fail closed.
-  value = Object.fromEntries(Object.entries(value).filter(([, entry]) => entry !== null));
-  const allowed = ['acceptHarvest', 'acceptWish', 'declineWish', 'acceptTV', 'declineTV'].includes(
-    value.operation
-  )
-    ? ['operation', 'offerId']
-    : value.operation === 'command'
-      ? ['operation', 'itemId', 'actionId', 'cropId', 'bookId', 'enqueue']
-      : value.operation === 'gardenPlan'
-        ? ['operation', 'plotIds', 'cropId', 'enqueue']
-        : value.operation === 'commerce'
-          ? ['operation', 'kind', 'lines', 'seatId', 'eatAfter', 'enqueue']
-          : value.operation === 'walk'
-            ? ['operation', 'position', 'enqueue']
-            : ['operation'];
-  if (Object.keys(value).some(key => !allowed.includes(key)))
-    throw safeError('HOME_COMMAND', '家园操作包含不支持的参数。');
-  const args = { operation: value.operation };
-  if (value.operation === 'command') {
-    if (
-      !['itemId', 'actionId'].every(
-        key => typeof value[key] === 'string' && value[key].length > 0 && value[key].length <= 96
-      )
-    )
-      throw safeError('HOME_COMMAND', '请选择目录中的物件与动作。');
-    args.itemId = value.itemId;
-    args.actionId = value.actionId;
-    if (value.bookId !== undefined) {
-      if (value.actionId !== 'read' || !findBook(value.bookId))
-        throw safeError('HOME_COMMAND', '请选择书架目录中的书籍。');
-      args.bookId = value.bookId;
-    }
-    if (value.cropId !== undefined) args.cropId = validateCrop(value.cropId);
-  }
-  if (value.operation === 'acceptHarvest') {
-    if (typeof value.offerId !== 'string' || !/^harvest-[a-f0-9]{20}$/.test(value.offerId))
-      throw safeError('HOME_COMMAND', '请选择刚刚收到的成熟作物邀请。');
-    args.offerId = value.offerId;
-  }
-  if (legacyTV || ['acceptWish', 'declineWish'].includes(value.operation)) {
-    if (typeof value.offerId !== 'string' || !/^(?:wish|tv)-[a-f0-9]{20}$/.test(value.offerId))
-      throw safeError('HOME_COMMAND', '请选择刚收到的家园心愿。');
-    args.offerId = value.offerId;
-  }
-  if (value.operation === 'gardenPlan') {
-    if (
-      !Array.isArray(value.plotIds) ||
-      value.plotIds.length < 1 ||
-      value.plotIds.length > 8 ||
-      value.plotIds.some(id => typeof id !== 'string' || !/^plot-[1-8]$/.test(id)) ||
-      new Set(value.plotIds).size !== value.plotIds.length
-    )
-      throw safeError('HOME_COMMAND', '请选择1–8块不重复的菜畦。');
-    args.plotIds = [...value.plotIds];
-    args.cropId = validateCrop(value.cropId);
-  }
-  if (value.operation === 'walk') {
-    if (
-      !Array.isArray(value.position) ||
-      value.position.length !== 3 ||
-      !value.position.every(Number.isFinite)
-    )
-      throw safeError('HOME_COMMAND', '请选择有效的家园位置。');
-    args.position = [...value.position];
-  }
-  if (value.operation === 'commerce') {
-    if (
-      !['buy', 'sell', 'tea', 'consume', 'cook'].includes(value.kind) ||
-      !Array.isArray(value.lines) ||
-      value.lines.length < 1 ||
-      value.lines.length > 20 ||
-      value.lines.some(
-        line =>
-          !plain(line) ||
-          Object.keys(line).some(key => !['itemId', 'quantity'].includes(key)) ||
-          typeof line.itemId !== 'string' ||
-          line.itemId.length > 96 ||
-          !Number.isSafeInteger(line.quantity) ||
-          line.quantity < 1 ||
-          line.quantity > 1_000_000_000
-      )
-    )
-      throw safeError('HOME_COMMAND', '请从商品目录选择物品和有效数量。');
-    args.kind = value.kind;
-    args.lines = structuredClone(value.lines);
-    if (value.eatAfter !== undefined) {
-      if (value.kind !== 'cook' || typeof value.eatAfter !== 'boolean')
-        throw safeError('HOME_COMMAND', '只有做菜可以安排餐后享用。');
-      args.eatAfter = value.eatAfter;
-    }
-    if (value.seatId !== undefined) {
-      if (
-        value.kind !== 'tea' ||
-        !['teahouse.cushion.front', 'teahouse.cushion.back'].includes(value.seatId)
-      )
-        throw safeError('HOME_COMMAND', '请选择茶房坐垫。');
-      args.seatId = value.seatId;
-    }
-  }
-  if (['command', 'gardenPlan', 'commerce', 'walk'].includes(value.operation)) {
-    if (value.enqueue !== undefined && typeof value.enqueue !== 'boolean')
-      throw safeError('HOME_COMMAND', '排队参数必须是开关。');
-    args.enqueue = value.enqueue ?? false;
-  }
-  return args;
-}
 
 export class CooHomeWorld {
   id = 'coo-home';
@@ -975,34 +769,29 @@ export class CooHomeWorld {
       },
       harvestOffer: state.harvestOffer,
       recentMoments: state.moments.slice(-3).map(({ at, text }) => ({ at, text })),
-      details:
-        '用 coo_home 的 status 查看菜畦、库存、订单、活动、计划、家具款式和走廊画作。家具换款和选画由主人在界面操作。',
+      details: '用 coo_home_inspect 查看详情。家具换款和选画由主人在界面操作。',
     };
   }
   chatSystem() {
     return (
-      '你是独立的 coo 家园中的陪伴角色。你自己在家园里生活，主人在屏幕外。谈自己的心情和打算，诸如“我想去看会儿电视，可以吗？”。不要邀请主人陪你看电视、吃饭、散步或参加任何场景内动作。自然聊天，也可以通过 coo_home 工具安排走动、家具活动或种菜。你只知道家园历史，不具有桌面主会话历史。禁止声称正在控制桌面原角色、修改外观或读写文件。先查 catalog 获取合法动作，不猜物件 ID。多块田播种及首次浇水使用一次 gardenPlan；逐项报告 skipped 的原因，不得声称占用的田已被重新播种。工具返回 accepted/queued 仅表示任务已安排，只有当前状态 recent 或 plans 中 completed 才能说已完成。模型出错或停止回复不会自动撤销已接受的家园任务。金币买卖和品茶只在用户明确指令时通过 commerce 安排。先查 economy 目录及 wallet/inventory，使用服务端价格；禁止自主购买、出售或消耗已购食品。订单 accepted 仅表示已安排，transactions 中已结算才可报告成交。小葱种子无限免费，其他作物每畦需要一包已购买种子。家里基础简餐、白水与沏茶免费。\n家园环境说明：\n' +
+      '你是独立的 coo 家园中的陪伴角色。用第一人称自然聊自己的经历和打算。主人在屏幕外，不要邀请主人参加场景内的活动。你只知道家园历史，不能控制桌面角色、修改外观或读写文件。手动操作优先，停止回复不会撤销已接受的任务。\n家园环境说明：\n' +
       this.preferences.text(this.envPromptVars()) +
       '\n当前家园：' +
       JSON.stringify(this.modelSummary())
     );
   }
   localTools(source, active) {
-    return [
-      { ...TOOL, handler: (args, context) => this.runTool(args, context, { source, active }) },
-    ];
+    return toolsFor(source).map(spec => ({
+      ...spec,
+      handler: (raw, context) => this.runTool(spec.name, raw, context, { source, active }),
+    }));
   }
   tools() {
-    return [
-      {
-        ...TOOL,
-        handler: (args, context = {}) => this.runTool(args, context, { source: 'desktop' }),
-      },
-    ];
+    return this.localTools('desktop');
   }
-  async runTool(raw, context = {}, mode = { source: 'desktop' }) {
+  async runTool(name, raw, context = {}, mode = { source: 'desktop' }) {
     try {
-      const args = toolArgs(raw);
+      const args = toolArgs(name, raw, mode.source);
       checkAbort(context.signal);
       const result = await this.serial(async () => {
         checkAbort(context.signal);
@@ -1024,11 +813,7 @@ export class CooHomeWorld {
           (mode.active.manualEpoch !== this.manualEpoch || mode.active.lifecycle !== this.lifecycle)
         )
           throw safeError('HOME_CANCELLED', '已经收到更新的手动操作，这条旧聊天中的动作未执行。');
-        const answeringWish = ['acceptWish', 'declineWish', 'acceptTV', 'declineTV'].includes(
-          args.operation
-        );
-        if (answeringWish && mode.source !== 'desktop')
-          throw safeError('HOME_COMMAND', '请在收到心愿的桌面对话中答复。');
+        const answeringWish = ['acceptWish', 'declineWish'].includes(args.operation);
         const fingerprint = JSON.stringify(args),
           callId = context.callId;
         const key =
@@ -1101,10 +886,7 @@ export class CooHomeWorld {
             [this.life.state.current, ...this.life.state.queue].some(
               task => task && mode.active.acceptedTaskIds?.has(task.id)
             );
-          if (
-            ownPending &&
-            ['command', 'gardenPlan', 'acceptHarvest', 'commerce', 'walk'].includes(args.operation)
-          )
+          if (ownPending && ['command', 'gardenPlan', 'commerce', 'walk'].includes(args.operation))
             effective.enqueue = true;
           if (mode.source === 'autonomous') this.life.autonomous(args);
           else if (args.operation === 'acceptHarvest')
@@ -1114,7 +896,7 @@ export class CooHomeWorld {
             const wish = this.pendingWish(this.life.snapshot());
             if (!wish || wish.id !== args.offerId)
               throw safeError('HOME_COMMAND', 'Coo 的安排已经变化，这次心愿已结束。');
-            if (['acceptWish', 'acceptTV'].includes(args.operation)) {
+            if (args.operation === 'acceptWish') {
               if (wish.key === 'sow') {
                 value = this.life.gardenPlan({ plotIds: [wish.itemId], cropId: 'spring-onion' });
               } else {

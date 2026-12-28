@@ -1,3 +1,4 @@
+import { getTool } from './fixtures/tools.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile, mkdtemp, rm, writeFile, mkdir } from 'node:fs/promises';
@@ -329,19 +330,17 @@ test('real World migration saves schema5 and restart keeps a selected crop', asy
   assert.equal(world.status().life.storage.recovery, 'migrated');
   const accepted = JSON.parse(
     (
-      await world
-        .tools()[0]
-        .handler(
-          { operation: 'command', itemId: 'plot-1', actionId: 'sow', cropId: 'carrot' },
-          { role: 'fixture-home', callId: 'choose-carrot' }
-        )
+      await getTool(world.tools(), 'coo_home_act').handler(
+        { operation: 'command', itemId: 'plot-1', actionId: 'sow', cropId: 'carrot' },
+        { role: 'fixture-home', callId: 'choose-carrot' }
+      )
     ).text
   );
   assert.equal(accepted.life.current.cropId, 'carrot');
   const task = world.status().life.current;
   const queued = JSON.parse(
     (
-      await world.tools()[0].handler(
+      await getTool(world.tools(), 'coo_home_act').handler(
         {
           operation: 'command',
           itemId: 'plot-2',
@@ -354,12 +353,10 @@ test('real World migration saves schema5 and restart keeps a selected crop', asy
     ).text
   );
   assert.equal(queued.life.queue[0].cropId, 'pepper');
-  const changed = await world
-    .tools()[0]
-    .handler(
-      { operation: 'command', itemId: 'plot-1', actionId: 'sow', cropId: 'pepper' },
-      { role: 'fixture-home', callId: 'choose-carrot' }
-    );
+  const changed = await getTool(world.tools(), 'coo_home_act').handler(
+    { operation: 'command', itemId: 'plot-1', actionId: 'sow', cropId: 'pepper' },
+    { role: 'fixture-home', callId: 'choose-carrot' }
+  );
   assert.equal(changed.failed, true);
   assert.equal(world.status().life.current.cropId, 'carrot');
   f.set(task.endsAt + 1);

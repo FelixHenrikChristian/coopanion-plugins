@@ -1,13 +1,13 @@
+import { getTool } from './fixtures/tools.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
 import { join, dirname, resolve, basename } from 'node:path';
 import { tmpdir } from 'node:os';
 import { CooHomeWorld } from '../src/index.js';
-import { HomeBrain } from '../src/brain.js';
+import { HomeBrain, normalizeBrain } from '../src/brain.js';
 import { HomeStore } from '../src/storage.js';
 import { normalizeChat } from '../src/chat.js';
-import { normalizeBrain } from '../src/brain.js';
 
 const copy = structuredClone;
 function memory() {
@@ -134,14 +134,17 @@ test('a follow-up remembers the conversation and the action receipt after a larg
       // The streamlined furniture list is smaller. Include a second real catalog
       // lookup so this test still crosses the large-tool-history threshold.
       for (const args of [
-        { operation: 'catalog' },
-        { operation: 'status' },
-        { operation: 'catalog' },
+        { view: 'catalog' },
+        { view: 'status' },
+        { view: 'catalog' },
         { operation: 'command', itemId: 'living.tv', actionId: 'tv' },
       ]) {
+        const name = args.view ? 'coo_home_inspect' : 'coo_home_act';
         const call_id =
-          'call_' + args.operation + (args.operation === 'catalog' ? rawRecords.length : '');
-        const { text: output } = await tools[0].handler(args, {
+          'call_' +
+          (args.view ?? args.operation) +
+          (args.view === 'catalog' ? rawRecords.length : '');
+        const { text: output } = await getTool(tools, name).handler(args, {
           role: 'worlds.coo-home',
           callId: call_id,
         });
@@ -150,7 +153,7 @@ test('a follow-up remembers the conversation and the action receipt after a larg
             version: 2,
             item: {
               type: 'function_call',
-              name: 'coo_home',
+              name,
               call_id,
               arguments: JSON.stringify(args),
             },
@@ -285,7 +288,7 @@ test('a late chat cannot replace a newer manual task, including while its initia
   const f = fixture({
     chatStorage,
     run: async ({ tools, signal }) => {
-      toolResult = await tools[0].handler(
+      toolResult = await getTool(tools, 'coo_home_act').handler(
         { operation: 'command', itemId: 'living.sofa', actionId: 'sit' },
         { signal, callId: 'old-chat-action' }
       );
@@ -311,13 +314,13 @@ test('a chat can issue its own consecutive commands; desktop tool receipts survi
   const f = fixture({
     run: async ({ tools, signal }) => {
       receipts.push(
-        await tools[0].handler(
+        await getTool(tools, 'coo_home_act').handler(
           { operation: 'command', itemId: 'living.sofa', actionId: 'sit' },
           { signal, callId: 'one' }
         )
       );
       receipts.push(
-        await tools[0].handler(
+        await getTool(tools, 'coo_home_act').handler(
           { operation: 'command', itemId: 'study.laptop', actionId: 'type', enqueue: true },
           { signal, callId: 'two' }
         )
@@ -332,21 +335,28 @@ test('a chat can issue its own consecutive commands; desktop tool receipts survi
   assert.equal(JSON.parse(receipts[1].text).outcome, 'queued');
   const args = { operation: 'command', itemId: 'living.sofa', actionId: 'sit' },
     ctx = { role: 'fixture-main', round: 7, callId: 'same-call' };
-  const first = JSON.parse((await f.world.tools()[0].handler(args, ctx)).text),
+  const first = JSON.parse(
+      (await getTool(f.world.tools(), 'coo_home_act').handler(args, ctx)).text
+    ),
     counter = f.world.life.state.counter;
   await f.world.stop();
   await f.world.start();
-  const replay = JSON.parse((await f.world.tools()[0].handler(args, ctx)).text);
+  const replay = JSON.parse(
+    (await getTool(f.world.tools(), 'coo_home_act').handler(args, ctx)).text
+  );
   assert.equal(replay.duplicate, true);
   assert.equal(replay.taskId, first.taskId);
   assert.equal(f.world.life.state.counter, counter);
-  const next = JSON.parse((await f.world.tools()[0].handler(args, { ...ctx, round: 8 })).text);
+  const next = JSON.parse(
+    (await getTool(f.world.tools(), 'coo_home_act').handler(args, { ...ctx, round: 8 })).text
+  );
   assert.notEqual(next.taskId, first.taskId);
   const controller = new AbortController();
   controller.abort();
-  const denied = await f.world
-    .tools()[0]
-    .handler({ operation: 'cancel' }, { signal: controller.signal });
+  const denied = await getTool(f.world.tools(), 'coo_home_act').handler(
+    { operation: 'cancel' },
+    { signal: controller.signal }
+  );
   assert.equal(denied.failed, true);
   assert.equal(f.world.life.state.current.id, next.taskId);
   await f.world.stop();
@@ -356,7 +366,7 @@ test('AI request budget is durable per respond, and different plans may reuse a 
   const f = fixture({
     run: async ({ beforeRespond, tools, signal }) => {
       await beforeRespond();
-      await tools[0].handler(
+      await getTool(tools, 'coo_home_act').handler(
         { operation: 'command', itemId: 'living.sofa', actionId: 'sit' },
         { signal, callId: 'call_0' }
       );
@@ -392,7 +402,126 @@ test('AI request budget is durable per respond, and different plans may reuse a 
   await f.world.stop();
 });
 
-test('reports use a separate wake budget, recover the outbox and do not duplicate an archived report', async () => {
+test('legacy delivery drafts and stale invitations do not block loading the brain', async () => {
+  const store = memory();
+  const brain = new HomeBrain({ store, timezone: 'UTC' });
+  await brain.start();
+  await brain.stop();
+  const raw = store.read();
+  raw.outbox = { id: 'obsolete', eventIds: null };
+  raw.seen = [null, 'harvest', 'harvest'];
+  raw.tvOffer = { id: 'invalid' };
+  raw.harvestOffer = { plots: [] };
+  raw.lastTvInviteAt = raw.sharingSince;
+  delete raw.lastWishAt;
+  const restored = normalizeBrain(raw);
+  assert.equal(Object.hasOwn(restored, 'outbox'), false);
+  assert.deepEqual(restored.seen, ['harvest']);
+  assert.equal(restored.wishOffer, null);
+  assert.equal(restored.harvestOffer, null);
+  assert.equal(restored.lastWishAt, raw.sharingSince);
+  raw.tvOffer = {
+    id: 'tv-00000000000000000000',
+    issuedAt: raw.sharingSince,
+    expiresAt: raw.sharingSince + 60000,
+    manualUntil: 0,
+  };
+  assert.equal(normalizeBrain(raw).wishOffer.key, 'tv');
+});
+
+test('routine breakfast waits until evening and concurrent reports share one delivery', async t => {
+  let now = Date.UTC(2030, 0, 2, 6);
+  const moments = [];
+  const sent = [];
+  const brain = new HomeBrain({
+    clock: () => now,
+    timezone: 'UTC',
+    store: memory(),
+    context: () => ({ moments }),
+    host: { pushEvent: async event => sent.push(event) },
+  });
+  await brain.start();
+  t.after(() => brain.stop());
+  moments.push(
+    {
+      id: 'task-1',
+      at: now,
+      kind: 'cook',
+      text: '准备了早餐',
+      source: 'autonomous',
+      routine: true,
+    },
+    {
+      id: 'task-2',
+      at: now + 60000,
+      kind: 'eat',
+      text: '吃了早餐',
+      source: 'autonomous',
+      routine: true,
+    }
+  );
+  now = Date.UTC(2030, 0, 2, 8);
+  await brain.report();
+  now = Date.UTC(2030, 0, 2, 17, 59);
+  await brain.report();
+  assert.equal(sent.length, 0);
+  now += 60000;
+  await Promise.all([brain.report(), brain.report()]);
+  assert.equal(sent.length, 1);
+  assert.match(sent[0].text, /准备了早餐.*吃了早餐/);
+  assert.equal(brain.state.usage.reports, 1);
+  assert.deepEqual(brain.state.lastTopics, ['cook', 'eat']);
+});
+
+test('a ripe batch and daytime highlights share a wake, skipping yesterday’s topics and duplicate kinds', async t => {
+  let now = Date.UTC(2030, 0, 2, 9);
+  const moments = [];
+  const events = [];
+  const plots = [];
+  const sent = [];
+  const brain = new HomeBrain({
+    clock: () => now,
+    timezone: 'UTC',
+    store: memory(),
+    context: () => ({ moments, garden: { events, plots } }),
+    host: { pushEvent: async event => sent.push(event) },
+  });
+  await brain.start();
+  t.after(() => brain.stop());
+  brain.state.lastTopics = ['book'];
+  for (const kind of ['recipe', 'teahouse', 'teahouse', 'book']) {
+    moments.push({
+      id: 'task-' + moments.length,
+      at: now++,
+      kind,
+      text: kind,
+      source: 'autonomous',
+    });
+  }
+  for (const id of ['plot-1', 'plot-2']) {
+    const plot = { id, stage: 'ripe', cropId: 'tomato', cycle: 1 };
+    plots.push(plot);
+    events.push({
+      id: 'ripe-' + id,
+      at: now,
+      kind: 'ripe',
+      plotId: id,
+      cropId: plot.cropId,
+      cycle: 1,
+    });
+    now += 30_000;
+    await brain.report();
+  }
+  assert.equal(sent.length, 1);
+  assert.match(sent[0].text, /2 块菜畦.*recipe.*teahouse/);
+  assert.doesNotMatch(sent[0].text, /book/);
+  assert.deepEqual(brain.state.lastTopics, ['recipe', 'teahouse']);
+  assert.equal(brain.state.lastDailyAt, now);
+  assert.equal(brain.state.harvestOffer.plots.length, 2);
+  assert.equal(brain.state.usage.reports, 1);
+});
+
+test('a single post-push save failure recovers from the archive without repeating a wake', async () => {
   let now = Date.UTC(2026, 0, 2, 12),
     failSave = false;
   const base = memory(),
@@ -401,14 +530,20 @@ test('reports use a separate wake budget, recover the outbox and do not duplicat
   const store = {
     ...base,
     save: async value => {
-      if (failSave && value.outbox === null) throw Error('Fixture disk failure');
+      if (failSave) throw Error('Fixture disk failure');
       await base.save(value);
     },
   };
   const host = {
-    pushEvent: async (event, options) => sent.push({ event, options }),
+    pushEvent: async (event, options) => {
+      sent.push({ event, options });
+      return { cursor: sent.length };
+    },
     store: {
-      range: async ({ senderKey }) => sent.filter(value => value.event.senderKey === senderKey),
+      range: async ({ senderKey }) =>
+        sent
+          .filter(value => value.event.senderKey === senderKey)
+          .map(({ event }, i) => ({ ...event, cursor: i + 1 })),
     },
   };
   const options = {
@@ -429,7 +564,8 @@ test('reports use a separate wake budget, recover the outbox and do not duplicat
   failSave = true;
   await assert.rejects(brain.report());
   assert.equal(sent[0].options.trigger, 'debounce');
-  assert.ok(base.read().outbox);
+  assert.equal(base.read().usage.reports, 0);
+  assert.deepEqual(base.read().seen, []);
   failSave = false;
   await brain.stop();
   const restored = new HomeBrain(options);
@@ -438,6 +574,8 @@ test('reports use a separate wake budget, recover the outbox and do not duplicat
   assert.equal(sent.length, 1);
   assert.match(sent[0].event.text, /番茄已成熟/);
   assert.equal(restored.state.usage.reports, 1);
+  assert.equal(restored.state.pendingCursor, 1);
+  assert.deepEqual(restored.state.seen, [events[0].id]);
   now += 15 * 60_000;
   events.push({ id: 'garden:plot-2:1:harvest', at: now, kind: 'harvest' });
   await restored.report();
@@ -717,12 +855,14 @@ test('reconciling an archived evening report does not use the next day’s conve
   const store = {
     ...base,
     save: async value => {
-      if (failSave && !value.outbox) throw Error('Save interrupted');
+      if (failSave) throw Error('Save interrupted');
       await base.save(value);
     },
   };
   const host = {
-    store: { range: async ({ senderKey }) => archive.filter(e => e.senderKey === senderKey) },
+    store: {
+      range: async ({ senderKey }) => archive.filter(e => !senderKey || e.senderKey === senderKey),
+    },
     pushEvent: async e => {
       archive.push(e);
       return { cursor: archive.length };
@@ -746,6 +886,7 @@ test('reconciling an archived evening report does not use the next day’s conve
   await brain.report();
   await brain.report();
   assert.equal(archive.length, 2);
+  assert.equal(brain.state.usage.reports, 1);
   assert.match(archive[1].text, /电视/);
   assert.doesNotMatch(archive[1].text, /煎茶/);
   await brain.stop();
@@ -832,7 +973,7 @@ test('personal wishes respect evening leisure, quiet hours, offline expiry and t
       withdrawPending: async id => queue.delete(id),
       store: {
         get: id => archive.find(e => e.cursor === id),
-        range: ({ senderKey }) => archive.filter(e => e.senderKey === senderKey),
+        range: ({ senderKey }) => archive.filter(e => !senderKey || e.senderKey === senderKey),
       },
     },
   };
@@ -909,7 +1050,7 @@ test('an archived personal wish with an unacknowledged save is withdrawn during 
     store: {
       ...disk,
       save: async state => {
-        if (fail && !state.outbox) throw Error('disk unavailable');
+        if (fail) throw Error('disk unavailable');
         await disk.save(state);
       },
     },
@@ -925,7 +1066,9 @@ test('an archived personal wish with an unacknowledged save is withdrawn during 
         return { cursor: 1 };
       },
       withdrawPending: async id => queued.delete(id),
-      store: { range: ({ senderKey }) => archive.filter(e => e.senderKey === senderKey) },
+      store: {
+        range: ({ senderKey }) => archive.filter(e => !senderKey || e.senderKey === senderKey),
+      },
     },
   };
   let brain = new HomeBrain(options);
@@ -934,7 +1077,7 @@ test('an archived personal wish with an unacknowledged save is withdrawn during 
   fail = true;
   await assert.rejects(brain.report());
   assert.equal(queued.size, 1);
-  assert.ok(disk.read().outbox.wishOffer);
+  assert.equal(disk.read().wishOffer, null);
   await brain.stop();
   fail = false;
   now += 4 * 3_600_000;
@@ -944,8 +1087,53 @@ test('an archived personal wish with an unacknowledged save is withdrawn during 
   await brain.report();
   assert.equal(queued.size, 0);
   assert.equal(archive.length, 1);
-  assert.equal(brain.state.outbox, null);
+  assert.equal(brain.state.pendingCursor, null);
+  assert.equal(brain.state.lastWishAt, start + 3_600_000);
   assert.equal(brain.pendingWish(options.context()), null);
+});
+
+test('a queued story survives a wish opportunity without repeatedly replacing itself', async t => {
+  let now = Date.UTC(2030, 0, 2, 18);
+  const queue = new Set();
+  const archive = [];
+  const events = [];
+  const brain = new HomeBrain({
+    clock: () => now,
+    timezone: 'UTC',
+    store: memory(),
+    context: () => ({
+      autonomy: true,
+      manualUntil: 0,
+      needs: { energy: 90, hunger: 90, hygiene: 90, comfort: 90 },
+      garden: { events },
+    }),
+    host: {
+      pushEvent: async event => {
+        const cursor = archive.length + 1;
+        archive.push({ ...event, cursor });
+        queue.add(cursor);
+        return { cursor };
+      },
+      withdrawPending: async cursor => queue.delete(cursor),
+      store: {
+        get: cursor => archive[cursor - 1],
+        range: ({ senderKey }) => archive.filter(event => event.senderKey === senderKey),
+      },
+    },
+  });
+  await brain.start();
+  t.after(() => brain.stop());
+  events.push({ id: 'harvest', kind: 'harvest', at: now, cropId: 'tomato' });
+  await brain.report();
+  now += 3_600_000;
+  await brain.report();
+  now += 16 * 60000;
+  await brain.report();
+  assert.equal(queue.size, 1);
+  assert.equal(archive.length, 2);
+  assert.match(archive.at(-1).text, /番茄已采收/);
+  assert.equal(brain.state.wishOffer, null);
+  assert.equal(brain.state.lastWishAt, 0);
 });
 
 test('a mature crop question takes priority over a queued personal wish', async t => {

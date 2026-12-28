@@ -254,14 +254,16 @@ test('ripe harvest button binds the displayed beds and survives duplicate clicks
   assert.equal(w.life.state.economy.stock['spring-onion'], 36);
 });
 
-test('home declares its limited tool and garden reports without changing persona prompts', () => {
+test('home declares its desktop tools and garden reports without changing persona prompts', () => {
   assert.equal(definition.id, 'coo-home');
-  assert.equal(definition.describe.tools[0].name, 'coo_home');
   assert.equal(definition.describe.events[0].type, 'coo-home.garden');
   assert.equal(definition.defaults().enabled, false);
   assert.equal(definition.defaults().aiEnabled, false);
   const { world } = fixture();
-  assert.equal(world.tools()[0].name, 'coo_home');
+  assert.deepEqual(
+    world.tools().map(({ handler, ...spec }) => spec),
+    definition.describe.tools
+  );
   assert.deepEqual(Object.keys(world.envPromptVars()), [
     'home.activity',
     'home.needs',

@@ -121,7 +121,7 @@ export default {
                 type: 'function_call',
                 id: `call-${requestId}-${ordinal}`,
                 call_id: call.id || `call-${plan.id}-${ordinal}`,
-                name: call.name || 'coo_home',
+                name: call.name || 'coo_home_act',
                 arguments: '',
                 status: 'in_progress',
               };

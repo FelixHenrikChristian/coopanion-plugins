@@ -10,6 +10,7 @@ import { installFixtureProvider, fixtureConstitution } from './provider-control.
 const app = process.env.COOPANION_APP_ROOT;
 if (!app) throw Error('Set COOPANION_APP_ROOT to the installed application source directory.');
 const temporary = await mkdtemp(join(tmpdir(), 'coo-home-model-'));
+process.env.TZ = 'UTC';
 process.env.CORTICO_HOME = join(temporary, 'home');
 process.env.CORTICO_EXTENSIONS_DIR = join(temporary, 'extensions');
 const originalFetch = globalThis.fetch;
@@ -60,9 +61,14 @@ try {
     worldHost: {
       store: {
         range: query =>
-          events.filter(
-            row => row.event.source === query.source && row.event.senderKey === query.senderKey
-          ),
+          events
+            .filter(
+              row =>
+                row.event.source === query.source &&
+                (!query.senderKey || row.event.senderKey === query.senderKey)
+            )
+            .slice(-query.limit)
+            .map(row => row.event),
       },
       async pushEvent(event, delivery) {
         events.push({ event: structuredClone(event), delivery: structuredClone(delivery) });
@@ -77,7 +83,10 @@ try {
     'AI ran while disabled'
   );
   assert.equal(fixture.snapshot().brain.settings.aiEnabled, false);
+  await fixture.invoke('brainSettings', [{ desktopReports: false }]);
   await fixture.invoke('settings', [{ autonomy: true }]);
+  // Let the morning routine finish before asking the planner for an activity.
+  await fixture.advance(20 * 60_000);
   await provider.plan({
     id: 'brain-budget',
     steps: [
@@ -103,6 +112,13 @@ try {
     fixture.snapshot().brain.usage.calls,
     2,
     'Budget must count actual provider requests, including tool follow-up'
+  );
+  const plannerRequest = (await provider.audit()).find(
+    row => row.kind === 'request' && row.plan === 'brain-budget'
+  );
+  assert.deepEqual(
+    plannerRequest.tools.map(tool => tool.name),
+    ['coo_home_inspect', 'coo_home_act']
   );
   const planned = fixture.snapshot().life.current;
   assert.equal(planned.itemId, 'study.desk');
@@ -148,7 +164,7 @@ try {
   assert.equal(fixture.snapshot().life.current.id, manual.life.current.id);
   assert.equal(fixture.snapshot().life.current.source, 'manual');
   await fixture.invoke('brainSettings', [
-    { aiEnabled: false, dailyReports: 1, desktopReports: true },
+    { aiEnabled: false, dailyReports: 3, desktopReports: true },
   ]);
   await fixture.invoke('settings', [{ autonomy: false }]);
   await fixture.invoke('cancel');
@@ -171,14 +187,14 @@ try {
   await fixture.invoke('brainSettings', [{ desktopReports: true }]);
   await finish('plot-1', 'harvest');
   await until(() => events.length === 1, 'hidden harvest report');
-  assert.equal(events[0].delivery.trigger, 'piggyback');
-  assert.equal(fixture.snapshot().brain.usage.reports, 0);
+  assert.equal(events[0].delivery.trigger, 'debounce');
+  await until(() => fixture.snapshot().brain.usage.reports === 1, 'hidden report counted');
   await finish('plot-2', 'harvest');
   await pause(100);
   assert.equal(events.length, 1, 'Garden reports ignored their cooldown');
   await fixture.advance(16 * 60_000);
   await until(() => events.length === 2, 'cooled-down harvest report');
-  assert.equal(events[1].delivery.trigger, 'piggyback');
+  assert.equal(events[1].delivery.trigger, 'debounce');
   presence = new AbortController();
   const stream = await fetch(fixture.hostOrigin + '/events?id=neutral-model-presence', {
     signal: presence.signal,
@@ -192,16 +208,18 @@ try {
   await finish('plot-3', 'harvest');
   await until(() => events.length === 3, 'visible active garden report');
   assert.equal(events[2].delivery.trigger, 'debounce');
-  assert.equal(fixture.snapshot().brain.usage.reports, 1);
+  await until(() => fixture.snapshot().brain.usage.reports === 3, 'shared report quota');
   await fixture.advance(16 * 60_000);
   await finish('plot-4', 'harvest');
-  await until(() => events.length === 4, 'report budget fallback');
-  assert.equal(events[3].delivery.trigger, 'piggyback');
-  assert.equal(fixture.snapshot().brain.usage.reports, 1);
+  await pause(100);
+  assert.equal(events.length, 3, 'Exhausted budget must hold new garden facts');
+  await fixture.invoke('brainSettings', [{ dailyReports: 5 }]);
+  await fixture.advance(1000);
+  await until(() => events.length === 4, 'queued harvest after increasing budget');
   await finish('plot-1', 'sow');
   await finish('plot-1', 'water');
   const first = fixture.snapshot().life.garden.plots.find(p => p.id === 'plot-1');
-  await fixture.advanceTo(first.readyAt + 10);
+  await fixture.advanceTo(first.readyAt + 60_000);
   await until(() => events.length === 5, 'mature garden report');
   assert.match(events.at(-1).event.text, /成熟/);
   assert.equal(new Set(events.map(row => row.event.senderKey)).size, events.length);
@@ -222,7 +240,7 @@ try {
         defaultNoAi: true,
         dailyBudgetCountsResponds: true,
         manualPreemption: true,
-        hiddenReportsPiggyback: true,
+        hiddenReportsWake: true,
         visibleReportsWake: true,
         reportWakeBudget: true,
         reportCooldownAndDedup: true,

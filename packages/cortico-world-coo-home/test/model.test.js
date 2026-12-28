@@ -18,11 +18,11 @@ const msg = text => ({
   status: 'completed',
   content: [{ type: 'output_text', text, annotations: [] }],
 });
-const fn = (id = 'fixture-call', args = '{}', status = 'completed') => ({
+const fn = (id = 'fixture-call', args = '{"operation":"cancel"}', status = 'completed') => ({
   type: 'function_call',
   id: 'fixture-function',
   call_id: id,
-  name: 'coo_home',
+  name: 'coo_home_act',
   arguments: args,
   ...(status === null ? {} : { status }),
 });
@@ -116,7 +116,7 @@ test('official context shape, origin, duplicate calls and every tool round usage
     system: 'Home-only tools.',
     tools: [
       {
-        name: 'coo_home',
+        name: 'coo_home_act',
         handler: async () => {
           actions++;
           return { text: '{"ok":true,"outcome":"accepted"}' };
@@ -146,13 +146,16 @@ test('omitted completed-call status works; changed duplicate arguments never run
     actions = 0;
   const f = adapter(async () =>
     ++round === 1
-      ? generation([fn('same', '{}', null), fn('same', '{"other":true}')])
+      ? generation([
+          fn('same', '{"operation":"pause"}', null),
+          fn('same', '{"operation":"resume"}'),
+        ])
       : generation([msg('Finished reply')], 'two')
   );
   const result = await f.model.run({
     tools: [
       {
-        name: 'coo_home',
+        name: 'coo_home_act',
         handler: async () => {
           actions++;
           return 'ok';
@@ -193,7 +196,7 @@ test('aborting an in-flight provider records failed attempt usage and never exec
     signal: controller.signal,
     tools: [
       {
-        name: 'coo_home',
+        name: 'coo_home_act',
         handler: async () => {
           actions++;
           return 'ok';
@@ -231,7 +234,7 @@ test('provider errors are masked; incomplete function outputs do not cause actio
   await g.model.run({
     tools: [
       {
-        name: 'coo_home',
+        name: 'coo_home_act',
         handler: async () => {
           actions++;
           return 'ok';

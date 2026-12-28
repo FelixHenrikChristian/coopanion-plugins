@@ -1,6 +1,7 @@
+import { getTool, strictArgs } from './fixtures/tools.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CooHomeWorld, DESCRIBE } from '../src/index.js';
+import { CooHomeWorld } from '../src/index.js';
 
 const copy = structuredClone;
 function fixture() {
@@ -83,12 +84,6 @@ function fixture() {
     },
   };
 }
-const strict = fields => ({
-  ...Object.fromEntries(
-    Object.keys(DESCRIBE.tools[0].parameters.properties).map(key => [key, null])
-  ),
-  ...fields,
-});
 const quantity = (world, id) =>
   world.status().life.inventory.items.find(item => item.id === id)?.quantity ?? 0;
 
@@ -180,14 +175,26 @@ test('strict nullable commerce tools use backend prices and reject autonomous sp
   const f = fixture();
   await f.start();
   try {
-    const call = strict({
-      operation: 'commerce',
+    const commerce = getTool(f.world.tools(), 'coo_home_commerce');
+    const call = strictArgs('coo_home_commerce', {
       kind: 'tea',
       lines: [{ itemId: 'tea-sencha', quantity: 1 }],
       seatId: 'teahouse.cushion.back',
     });
     const before = f.world.life.export();
+    for (const invalid of [
+      { ...call, eatAfter: false },
+      { ...call, seatId: 'unknown' },
+      { ...call, kind: 'buy' },
+      { ...call, lines: [] },
+      { ...call, lines: [{ ...call.lines[0], quantity: 1.1 }] },
+      { ...call, lines: [{ ...call.lines[0], price: null }] },
+      { ...call, lines: [{ ...call.lines[0], quantity: 1_000_000_001 }] },
+    ]) {
+      assert.equal((await commerce.handler(invalid)).failed, true);
+    }
     const automatic = await f.world.runTool(
+      'coo_home_commerce',
       call,
       {},
       {
@@ -198,7 +205,7 @@ test('strict nullable commerce tools use backend prices and reject autonomous sp
     assert.equal(automatic.failed, true);
     assert.deepEqual(f.world.life.export(), before);
     const result = JSON.parse(
-      (await f.world.tools()[0].handler(call, { callId: 'neutral-tea-tool', round: 1 })).text
+      (await commerce.handler(call, { callId: 'neutral-tea-tool', round: 1 })).text
     );
     assert.equal(result.accepted, true);
     assert.equal(f.world.life.state.current.itemId, 'teahouse.cushion.back');
@@ -206,21 +213,19 @@ test('strict nullable commerce tools use backend prices and reject autonomous sp
     await f.finish();
     const after = f.world.status().life.wallet.balance;
     const repeated = JSON.parse(
-      (await f.world.tools()[0].handler(call, { callId: 'neutral-tea-tool', round: 1 })).text
+      (await commerce.handler(call, { callId: 'neutral-tea-tool', round: 1 })).text
     );
     assert.equal(repeated.duplicate, true);
     assert.equal(repeated.transactionStatus, 'completed');
     assert.equal(f.world.status().life.wallet.balance, after);
-    await f.world.tools()[0].handler(call, { callId: 'neutral-cancelled-tea', round: 1 });
+    await commerce.handler(call, { callId: 'neutral-cancelled-tea', round: 1 });
     await f.invoke('cancel');
     const cancelled = JSON.parse(
-      (await f.world.tools()[0].handler(call, { callId: 'neutral-cancelled-tea', round: 1 })).text
+      (await commerce.handler(call, { callId: 'neutral-cancelled-tea', round: 1 })).text
     );
     assert.equal(cancelled.transactionStatus, 'cancelled');
     assert.equal(f.world.status().life.wallet.balance, after);
-    const forged = await f.world
-      .tools()[0]
-      .handler({ ...call, price: 0 }, { callId: 'neutral-bad-price' });
+    const forged = await commerce.handler({ ...call, price: 0 }, { callId: 'neutral-bad-price' });
     assert.equal(forged.failed, true);
   } finally {
     await f.world.stop();

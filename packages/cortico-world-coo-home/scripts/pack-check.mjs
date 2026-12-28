@@ -32,6 +32,7 @@ const pictures = [
 const allowed = new Set([
   'package.json',
   'src/index.js',
+  'src/tools.js',
   'src/appearance.js',
   'src/audio-bridge.js',
   'src/navigation.js',

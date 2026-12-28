@@ -181,7 +181,9 @@ Responses 兼容接口已处理消息编号及严格工具参数中的可选 `nu
 
 可选 AI 自主计划默认关闭，可设置间隔和每日请求额度；需要同时开启生活面板的自主生活。家园页面关闭且 AI 自主计划关闭时，桌面 coo 也能主动聊家园。作物成熟会等待一分钟合并，同一批已经采收的作物会改说采收。品茶、看电视、阅读和购物等完成后会留下近两天的片段，随时可以问“今天做了什么”。Coo 优先分享主人安排的活动、读完的书和茶房见闻，普通作息留到傍晚汇总。默认每天最多主动 4 次，其中日常最多 1 次，两次至少相隔 15 分钟。当地时间 22:00–08:00 安静。可在配置页关闭转达或调整每日上限。用户已经提交的手动对话可继续完成。
 
-原桌宠也可通过 `coo_home` 工具查看和安排家园活动。桥接只操作独立家园，不移动原桌宠、不切换角色或衣装，也不把完整家园聊天同步到主会话。详细规则与额度解释见[操作与交互](https://github.com/FelixHenrikChristian/coopanion-plugins/blob/main/docs/coo-home-life.md)。
+桌面聊天与家园聊天都能通过 `coo_home_inspect` 查看近况，通过 `coo_home_act` 安排单项活动，通过 `coo_home_garden_plan` 批量种菜，通过 `coo_home_commerce` 安排买卖、品茶和用餐。只有桌面聊天能用 `coo_home_offer` 答复采收邀请或心愿。后台 AI 只可查看和安排一项活动。
+
+桥接只操作独立家园，不移动原桌宠、不切换角色或衣装，也不把完整家园聊天同步到主会话。详细规则与额度解释见[操作与交互](https://github.com/FelixHenrikChristian/coopanion-plugins/blob/main/docs/coo-home-life.md)。
 
 ## 场景与角色
 

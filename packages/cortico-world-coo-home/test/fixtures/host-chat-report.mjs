@@ -117,7 +117,11 @@ export async function verifyHostChatReport({
     steps: [
       {
         calls: [
-          { id: 'accept-ripe-plots', args: { operation: 'acceptHarvest', offerId: offer.id } },
+          {
+            id: 'accept-ripe-plots',
+            name: 'coo_home_offer',
+            args: { decision: 'accept_harvest', offerId: offer.id },
+          },
         ],
       },
       { text: '我这就去菜畦。' },
@@ -195,7 +199,15 @@ export async function verifyHostChatReport({
     id: 'coo-home.wish',
     match: '家园心愿',
     steps: [
-      { calls: [{ id: 'premature-wish-approval', args: { operation: 'acceptWish', offerId } }] },
+      {
+        calls: [
+          {
+            id: 'premature-wish-approval',
+            name: 'coo_home_offer',
+            args: { decision: 'accept_wish', offerId },
+          },
+        ],
+      },
       { calls: [{ id: 'ask-about-wish', name: 'pet_say', args: { script: question } }] },
       { text: 'Done.' },
     ],
@@ -217,7 +229,15 @@ export async function verifyHostChatReport({
     id: 'coo-home.accept-wish',
     match: '好呀',
     steps: [
-      { calls: [{ id: 'accept-wish-invitation', args: { operation: 'acceptWish', offerId } }] },
+      {
+        calls: [
+          {
+            id: 'accept-wish-invitation',
+            name: 'coo_home_offer',
+            args: { decision: 'accept_wish', offerId },
+          },
+        ],
+      },
       { text: '好，我这就去。' },
     ],
   });

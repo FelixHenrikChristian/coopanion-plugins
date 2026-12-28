@@ -286,6 +286,13 @@ try {
   );
 
   const version = JSON.parse(await readFile(join(app, 'package.json'), 'utf8')).version;
+  // Use the bundled provider. A package install would move the synthetic
+  // provider out of node_modules and try to fetch it from the public registry.
+  const offlinePnpm = join(temporary, 'offline-pnpm.cjs');
+  await writeFile(
+    offlinePnpm,
+    "throw Error('Package installs disabled in the isolated host fixture.');\n"
+  );
   const bootstrap = join(temporary, 'bootstrap.mjs');
   await writeFile(
     bootstrap,
@@ -297,6 +304,7 @@ try {
     env: {
       ...process.env,
       CORTICO_HOME: join(temporary, 'home'),
+      CORTICO_PNPM_CJS: offlinePnpm,
       CORTICO_EXTENSIONS_DIR: extensions,
       COOPANION_PACK_ROOTS: figures,
       CORTICO_START_PAUSED: '1',

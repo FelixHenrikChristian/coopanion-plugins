@@ -67,7 +67,7 @@ export async function verifyHostChat({
   assert.ok(JSON.stringify(requests[0].input).includes(fixtureConstitution));
   assert.deepEqual(
     requests[0].tools.map(t => t.name),
-    ['coo_home']
+    ['coo_home_inspect', 'coo_home_act', 'coo_home_garden_plan', 'coo_home_commerce']
   );
   const results = requests[1].input
     .filter(item => item.type === 'function_call_output')
@@ -142,15 +142,11 @@ export async function verifyHostChat({
   await writeFile(configFile, JSON.stringify(config));
 
   const desktopMarker = 'NEUTRAL_DESKTOP_HOME_COMMAND';
-  const schema = DESCRIBE.tools.find(tool => tool.name === 'coo_home').parameters;
-  const otherSlots = Object.fromEntries(
-    schema.required.filter(key => key !== 'operation').map(key => [key, null])
-  );
   await provider.plan({
     id: 'desktop-bridge',
     match: desktopMarker,
     steps: [
-      { calls: [{ id: 'desktop-catalog', args: { action: 'catalog', ...otherSlots } }] },
+      { calls: [{ id: 'desktop-catalog', name: 'coo_home_inspect', args: { view: 'catalog' } }] },
       {
         calls: [
           {
@@ -180,8 +176,10 @@ export async function verifyHostChat({
     return requests.length >= 3 && requests;
   }, 'desktop received both tool results');
   await json(origin, '/api/run/pause', {});
-  const declared = desktopRequests[0].tools.find(tool => tool.name === 'coo_home');
-  assert.deepEqual(declared.parameters, schema);
+  for (const spec of DESCRIBE.tools) {
+    const declared = desktopRequests[0].tools.find(tool => tool.name === spec.name);
+    assert.deepEqual(declared.parameters, spec.parameters);
+  }
   const catalogReceipt = desktopRequests[1].input.findLast(
     item => item.type === 'function_call_output' && item.call_id === 'desktop-catalog'
   );
