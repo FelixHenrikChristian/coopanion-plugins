@@ -12,7 +12,7 @@
 
 ## 安装与使用
 
-1. 在 Coopanion 的 World 扩展手动安装器填写 **`cortico-world-lulu@0.1.6`**，按宿主提示重启 Core 并启用。也可下载 [GitHub 插件安装包](https://github.com/FelixHenrikChristian/coopanion-plugins/releases/tag/lulu-v0.1.6)，解压后选择含 `package.json` 的目录。
+1. 在 Coopanion 的 World 扩展手动安装器填写 **`cortico-world-lulu@0.1.7`**，按宿主提示重启 Core 并启用。也可下载 [GitHub 插件安装包](https://github.com/FelixHenrikChristian/coopanion-plugins/releases/tag/lulu-v0.1.7)，解压后选择含 `package.json` 的目录。
 2. 保持桌宠 World 运行，打开 **噜噜 → 噜噜的衣橱**，点击 **安装噜噜角色包**。这一步下载约 147 MB 的角色资源并校验固定 SHA-256；需要网络。
 3. 点击对应照片切换外观。已安装角色时不会自动覆盖；从旧版角色包升级，请将 [0.1.2 角色 ZIP](https://github.com/FelixHenrikChristian/coopanion-plugins/releases/tag/lulu-v0.1.2) 导入桌宠原生装扮页，选择替换 `lulu-capybara`。
 
@@ -28,6 +28,7 @@
 
 ## 更新、停用与排查
 
+- **0.1.7** 拆分面板源码与内嵌预览图构建，保持单文件 WebUI 入口与既有衣橱行为不变。角色包仍为 0.1.2。
 - **0.1.6** 用更直白的简介说明角色、衣橱与配件切换，并补充与装扮工作室的双向介绍。角色包仍为 0.1.2。
 
 - **0.1.5** 修复宿主无法读取相对路径照片的问题：四张预览图内嵌在面板脚本中，安装插件即可显示，不依赖额外图片服务。
@@ -39,7 +40,7 @@
 
 ## English
 
-Bring Lulu the capybara to your Coopanion desktop, with orange, pajama and cardboard dinosaur outfits. Install `cortico-world-lulu@0.1.6`, enable it and open Lulu's wardrobe. Install the separate figure pack, then choose one of the four pictured looks, including the orange outfit with or without its bird bag.
+Bring Lulu the capybara to your Coopanion desktop, with orange, pajama and cardboard dinosaur outfits. Install `cortico-world-lulu@0.1.7`, enable it and open Lulu's wardrobe. Install the separate figure pack, then choose one of the four pictured looks, including the orange outfit with or without its bird bag.
 
 You can also export the wardrobe profile to [Wardrobe Studio](https://www.npmjs.com/package/cortico-world-wardrobe-studio), select Lulu's outfit and switch its supported accessories in an independent wardrobe. Lulu supplies the character and outfit resources; Wardrobe Studio supplies a general wardrobe and a complete character creation guide, from references and animated actions/expressions to matting and figure packaging. Each plugin works independently; combining them is optional.
 

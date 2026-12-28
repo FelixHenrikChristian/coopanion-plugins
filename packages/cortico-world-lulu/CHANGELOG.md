@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.7
+
+- Extract readable WebUI panel source into `src/client.js` and generate the single-file `web/client.js` entrypoint with embedded previews reproducibly during checks.
+- Format package sources consistently. Figure pack (`0.1.2`), outfit mappings, photos and runtime behavior are unchanged.
+
 ## 0.1.6
 
 - Explain Lulu's outfits and removable bird bag in plain language across package descriptions, the panel and bilingual documentation.

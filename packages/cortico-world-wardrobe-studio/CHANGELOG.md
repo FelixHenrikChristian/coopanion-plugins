@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.3
+
+- Retry pending appearance lease restoration automatically on the next outfit selection after an offline desktop startup, avoiding a permanent lockout until manual reset.
+- Skip redundant Base64 thumbnail signature decoding during World startup and skip malformed saved profile files with a warning instead of failing startup; full validation still runs on profile checks and imports.
+- Format sources consistently across the package without changing existing profiles, schemas or appearance behavior.
+
 ## 0.6.2
 
 - Describe the plugin as an independent wardrobe for each character's outfits and supported accessories, plus a complete character creation guide.

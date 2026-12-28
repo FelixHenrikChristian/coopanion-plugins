@@ -54,7 +54,7 @@
 
 ### 1 · 安装并启用
 
-已恢复官方市场收录。刷新 World 扩展市场，搜索“装扮工作室”或“Wardrobe Studio”；也可从 GitHub 下载，或在手动安装器填写 `cortico-world-wardrobe-studio@0.6.2`；按宿主提示重启 Core 后启用。
+已恢复官方市场收录。刷新 World 扩展市场，搜索“装扮工作室”或“Wardrobe Studio”；也可从 GitHub 下载，或在手动安装器填写 `cortico-world-wardrobe-studio@0.6.3`；按宿主提示重启 Core 后启用。
 
 也可从 [GitHub Releases](https://github.com/FelixHenrikChristian/coopanion-plugins/releases) 下载归档，解压后在手动安装中选择含 `package.json` 的目录。
 

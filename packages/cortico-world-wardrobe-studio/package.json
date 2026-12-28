@@ -1,6 +1,6 @@
 {
   "name": "cortico-world-wardrobe-studio",
-  "version": "0.6.2",
+  "version": "0.6.3",
   "type": "module",
   "description": "An independent Coopanion wardrobe for each character's outfits and supported accessories, plus a complete character creation guide. The example character comes from the Lulu plugin.",
   "license": "MIT",

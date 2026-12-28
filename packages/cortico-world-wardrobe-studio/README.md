@@ -53,7 +53,7 @@ Orange with/without the bag maps to <code>bag</code>/<code>plain</code>; Pajamas
 
 ### 1 · Install and enable
 
-The package has been reinstated in the official index. Refresh the World market and search for **Wardrobe Studio** or **装扮工作室**. You can also install `cortico-world-wardrobe-studio@0.6.2` through the manual installer, or download a [GitHub release](https://github.com/FelixHenrikChristian/coopanion-plugins/releases), extract it and select the folder containing `package.json` in the manual installer.
+The package has been reinstated in the official index. Refresh the World market and search for **Wardrobe Studio** or **装扮工作室**. You can also install `cortico-world-wardrobe-studio@0.6.3` through the manual installer, or download a [GitHub release](https://github.com/FelixHenrikChristian/coopanion-plugins/releases), extract it and select the folder containing `package.json` in the manual installer.
 
 ### 2 · Prepare figure resources
 
