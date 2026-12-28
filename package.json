@@ -4,13 +4,21 @@
   "version": "0.0.0",
   "type": "module",
   "description": "Independently installable Coopanion World extensions maintained in one repository.",
-  "workspaces": ["packages/*"],
-  "engines": { "node": ">=22.10.0" },
+  "workspaces": [
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=22.10.0"
+  },
   "scripts": {
+    "format": "prettier --write \"packages/*/{src,scripts,test,figure}/**/*.{js,mjs,css}\" \"packages/cortico-world-wardrobe-studio/web/**/*.{js,css}\" \"packages/cortico-world-coo-home/web/panel.css\" \"packages/cortico-world-lulu/web/style.css\" \"scripts/**/*.mjs\"",
     "describe": "npm run describe --workspaces --if-present",
     "check": "npm run check --workspaces",
     "test": "npm test --workspaces",
     "pack:check": "npm run pack:check --workspaces",
     "pack:all": "node scripts/pack.mjs"
+  },
+  "devDependencies": {
+    "prettier": "^3.10.3"
   }
 }

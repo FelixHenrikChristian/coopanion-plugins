@@ -1,0 +1,8 @@
+node_modules/
+dist/
+scratch/
+package-lock.json
+scenes/amane-mart/
+packages/cortico-world-coo-home/web/panel.js
+packages/cortico-world-coo-home/data/
+packages/cortico-world-lulu/web/client.js
