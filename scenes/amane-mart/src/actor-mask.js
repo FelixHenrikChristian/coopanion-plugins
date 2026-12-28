@@ -39,15 +39,9 @@ export function createActorMask({ scene, camera, renderer, getViewport, isDispos
   let dead = false,
     pending = null,
     released = false;
-  let objectUrl = null;
-  function revokeMask() {
-    if (objectUrl) URL.revokeObjectURL(objectUrl);
-    objectUrl = null;
-  }
   function release() {
     if (released) return;
     released = true;
-    revokeMask();
     material.dispose();
     target.dispose();
     output.width = output.height = 1;
@@ -199,14 +193,24 @@ export function createActorMask({ scene, camera, renderer, getViewport, isDispos
         y * rowBytes
       );
     context.putImageData(data, 0, 0);
-    let blob = null;
-    if (typeof output.toBlob === 'function' && typeof URL.createObjectURL === 'function') {
-      blob = await new Promise(resolve => output.toBlob(resolve, 'image/png'));
+    // Encode off the main thread when toBlob + FileReader are available, but
+    // return an inline data URL rather than a blob: URL so Chromium never
+    // blanks CSS mask-image during async blob fetches or URL revocation.
+    let url = null;
+    if (typeof output.toBlob === 'function' && typeof FileReader === 'function') {
+      const blob = await new Promise(resolve => output.toBlob(resolve, 'image/png'));
       if (dead || isDisposed()) return null;
+      if (blob) {
+        url = await new Promise(resolve => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : null);
+          reader.onerror = () => resolve(null);
+          reader.readAsDataURL(blob);
+        });
+        if (dead || isDisposed()) return null;
+      }
     }
-    const url = blob ? URL.createObjectURL(blob) : output.toDataURL('image/png');
-    revokeMask();
-    if (blob) objectUrl = url;
+    url ??= output.toDataURL('image/png');
     return { url, width: rect.width, height: rect.height, pixelWidth: width, pixelHeight: height };
   }
   return {

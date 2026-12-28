@@ -8,7 +8,7 @@ One repository for independently installable Coopanion World extensions.
 | --- | --- | --- |
 | [Wardrobe Studio](packages/cortico-world-wardrobe-studio) | `cortico-world-wardrobe-studio` | 0.6.3 |
 | [Lulu](packages/cortico-world-lulu) | `cortico-world-lulu` | 0.1.7 |
-| [coo Home](packages/cortico-world-coo-home) | `cortico-world-coo-home` | 0.9.4 |
+| [coo Home](packages/cortico-world-coo-home) | `cortico-world-coo-home` | 0.9.5 |
 
 Each plugin keeps its own version, installation, configuration and license. Installing one does not install the others. Source versions are not claims that the same versions have been published to npm or the extension market.
 
@@ -29,4 +29,4 @@ Artifacts are written to dist/. Shared packaging skips private packages. Packagi
 
 Wardrobe Studio's Git history, three legacy tags, three historical releases with four original assets, and its unresolved issue are preserved here. Existing installations and published npm package files are unchanged; historical registry metadata still contains its original repository URL. See [migration details](docs/wardrobe-migration.md). The local 0.4.1 thumbnail changes are included.
 
-Future changes are maintained here. GitHub release tags are plugin-specific, for example `wardrobe-studio-v0.6.3`, `lulu-v0.1.7` and `coo-home-v0.9.4`. GitHub releases, npm publication and market synchronization remain separate actions. See [release instructions](docs/releasing.md) and [licenses](LICENSES.md).
+Future changes are maintained here. GitHub release tags are plugin-specific, for example `wardrobe-studio-v0.6.3`, `lulu-v0.1.7` and `coo-home-v0.9.5`. GitHub releases, npm publication and market synchronization remain separate actions. See [release instructions](docs/releasing.md) and [licenses](LICENSES.md).

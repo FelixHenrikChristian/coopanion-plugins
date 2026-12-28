@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { resolveObjectURL } from 'node:buffer';
 import test from 'node:test';
 import * as THREE from 'three';
 import { createActorMask } from '../../../scenes/amane-mart/src/actor-mask.js';
@@ -11,7 +10,7 @@ function fixture() {
       createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
       putImageData: noop,
     }),
-    toBlob: (done, type) => queueMicrotask(() => done(new Blob([], { type }))),
+    toBlob: (done, type) => queueMicrotask(() => done(new Blob(['png'], { type }))),
     toDataURL: type => `data:${type},fallback`,
   };
   const renderer = {
@@ -49,34 +48,52 @@ function fixture() {
   return { mask, output, render };
 }
 
-test('mask caps pixel dimensions, replaces blob URLs on success and supports PNG fallback', async t => {
+class MockFileReader {
+  readAsDataURL(blob) {
+    blob
+      .arrayBuffer()
+      .then(buffer => {
+        this.result = `data:${blob.type || 'image/png'};base64,${Buffer.from(buffer).toString('base64')}`;
+        this.onload?.();
+      })
+      .catch(() => this.onerror?.());
+  }
+}
+
+test('mask caps pixel dimensions and returns inline PNG data URLs via async encoding or fallback', async t => {
+  const previousReader = globalThis.FileReader;
+  globalThis.FileReader = MockFileReader;
   const { mask, output, render } = fixture();
-  t.after(() => mask.dispose());
+  t.after(() => {
+    mask.dispose();
+    if (previousReader === undefined) delete globalThis.FileReader;
+    else globalThis.FileReader = previousReader;
+  });
   const first = await render();
   assert.deepEqual([first.pixelWidth, first.pixelHeight], [128, 256]);
   assert.deepEqual([first.width, first.height], [300, 600]);
-  assert.equal(resolveObjectURL(first.url).type, 'image/png');
-  const second = await render();
-  assert.equal(resolveObjectURL(first.url), undefined);
+  assert.equal(first.url, 'data:image/png;base64,cG5n');
   output.toBlob = done => done(null);
   assert.equal((await render()).url, 'data:image/png,fallback');
-  assert.equal(resolveObjectURL(second.url), undefined);
   delete output.toBlob;
   assert.equal((await render()).url, 'data:image/png,fallback');
 });
 
-test('disposing during PNG encoding releases the last URL and discards the pending frame', async () => {
+test('disposing during async PNG encoding discards the pending frame', async t => {
+  const previousReader = globalThis.FileReader;
+  globalThis.FileReader = MockFileReader;
   const { mask, output, render } = fixture();
-  const first = await render();
+  t.after(() => {
+    if (previousReader === undefined) delete globalThis.FileReader;
+    else globalThis.FileReader = previousReader;
+  });
   const encoding = Promise.withResolvers();
   output.toBlob = done => encoding.resolve(done);
   const pending = render();
   const finish = await encoding.promise;
   assert.equal(await render(), null);
-  assert.ok(resolveObjectURL(first.url));
   const disposed = mask.dispose();
-  finish(new Blob());
+  finish(new Blob(['png'], { type: 'image/png' }));
   assert.equal(await pending, null);
   await disposed;
-  assert.equal(resolveObjectURL(first.url), undefined);
 });

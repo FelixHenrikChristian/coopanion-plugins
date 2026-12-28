@@ -1,5 +1,9 @@
 # Changes
 
+## 0.9.5 — 修复角色遮挡蒙版闪烁
+
+- 修复 `0.9.4` 角色遮挡蒙版改用 `blob:` URL 并在替换前提前释放旧 URL，导致 Chromium 下角色每隔约 80ms 闪隐的问题；保留 `256px` 分辨率上限与异步 `toBlob` 编码，改为输出内联 `data:image/png;base64,...` 蒙版。
+
 ## 0.9.4 — 工具拆分、存档自愈与后台减负
 
 - 将原先单一的 `coo_home` 工具拆分为 `coo_home_inspect`、`coo_home_act`、`coo_home_garden_plan`、`coo_home_commerce` 与桌面专属的 `coo_home_offer` 五个职责聚焦的工具，消除只读查询与心愿答复中的冗余空参数，并精简重复提示词。
