@@ -14,4 +14,10 @@ This standing preference applies to cortico-world-wardrobe-studio, cortico-world
 
 For the owner's authorized live installations of publicly released plugins, install the verified published npm version rather than a local link or working checkout. Publish and verify first, then install that exact version through the host installer and verify the loaded version and archive contents. Keep source checkouts for isolated development only; preserve existing profiles, figures and settings during migration.
 
-Capture Guard (`cortico-world-capture-guard`) is an exception: the owner has stopped public releases and keeps it for personal local use only. Keep its package private. Do not publish it to npm or GitHub Releases, include it in shared release artifacts, request market synchronization, or appeal its market block. Local maintenance and local installation remain allowed. The native feature/interface request is tracked at https://github.com/Pal-AI-Lab/Coopanion/issues/723.
+## Engineering & Code Quality Principles
+
+Write readable, idiomatic multi-line JavaScript (2-space indentation, one statement per line, clear control flow instead of deeply nested ternaries). Never hand-minify source files or inline large base64 blobs into hand-maintained UI logic.
+
+Apply strict fail-closed validation at external untrusted boundaries (LLM tool arguments, network responses, file imports), not against the plugin's own persisted local saves. Save loaders must sanitize and self-heal non-critical drift (for example, snapping an unwalkable saved coordinate back to `spawn`, dropping an obsolete routine step or removed catalog item from in-flight tasks, and trusting settled historical transaction amounts) rather than bricking the user's save when gameplay numbers, prices, yields or colliders evolve.
+
+Keep persistence and idempotency proportional to a local single-user desktop companion: avoid redundant multi-file stores, hardware `fsync` on routine ticks, high-frequency disk polling, and large persisted RPC receipt tables when bounded in-memory deduplication suffices. Write tests against behavioral contracts rather than locking down exact item counts or balance tables.

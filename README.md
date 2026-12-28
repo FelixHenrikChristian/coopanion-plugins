@@ -7,13 +7,10 @@ Coopanion 插件统一源码仓库。每个插件仍是独立的 World 扩展，
 | 插件 | 包名 | 源码版本 | 用途 |
 | --- | --- | --- | --- |
 | [装扮工作室](packages/cortico-world-wardrobe-studio) | `cortico-world-wardrobe-studio` | 0.6.2 | 独立衣橱：切换服装与配件，附完整形象制作指导；示例来自噜噜插件 |
-| [截图隐身](packages/cortico-world-capture-guard) | `cortico-world-capture-guard` | 1.1.1 | 仅本地自用，停止公开发布 |
 | [噜噜](packages/cortico-world-lulu) | `cortico-world-lulu` | 0.1.6 | 水豚噜噜桌宠，自带衣橱，也可接入装扮工作室换装、摘戴包包 |
 | [coo家园](packages/cortico-world-coo-home) | `cortico-world-coo-home` | 0.9.3 | 四季街区、日式小屋、家园心愿、家具换款、生活手账、种菜做饭与商铺 |
 
 源码版本不等于 npm 或市场已发布版本。只有实际发布的版本才会出现在对应分发渠道。
-
-截图隐身因运行时接管桌宠宿主而被市场拉黑，现仅保留个人本地维护，不再公开发布或申请解封。其 `private: true` 禁止 npm 发布，共享发布打包也会跳过它。原生截图排除功能或正式接口已提交至 [Coopanion #723](https://github.com/Pal-AI-Lab/Coopanion/issues/723)。
 
 ## 安装
 
@@ -26,7 +23,6 @@ GitHub Release 使用独立标签，如 `wardrobe-studio-v0.6.2`、`lulu-v0.1.6`
 ```text
 packages/
   cortico-world-wardrobe-studio/
-  cortico-world-capture-guard/
   cortico-world-lulu/
   cortico-world-coo-home/        独立的雨夜家园
 scripts/                       统一检查与打包
@@ -59,7 +55,7 @@ npm run pack:all
 
 装扮工作室的原 Git 历史、3 个旧标签、3 个历史 Release（含 4 个附件）和未处理 Issue 已迁入本仓库。后续源码和问题统一在这里维护。已安装的插件与已发布 npm 包文件保持原样；旧 npm 版本中的仓库地址不会自动更新。详见 [迁移记录](docs/wardrobe-migration.md)。
 
-本机 0.4.1 的缩略图修订一并迁入。截图隐身 1.1.0 从本地验证源码迁入，不包含部署配置、个人角色、日志、运行库或密钥。
+本机 0.4.1 的缩略图修订一并迁入。
 
 各插件分别维护版本、许可证和发布记录。发布到 GitHub、npm 与同步市场是三个独立步骤，参见 [发布说明](docs/releasing.md)。
 
